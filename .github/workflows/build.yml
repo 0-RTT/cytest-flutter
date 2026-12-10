@@ -861,6 +861,27 @@ jobs:
           echo "FLUTTER_VERSION=$FL" >> "$GITHUB_ENV"
           echo "XRAY_VERSION=$XR" >> "$GITHUB_ENV"
 
+      # runner 镜像在 2026-12 更新后，windows-latest 的 bash 环境里没有 unzip，
+      # 而 subosito/flutter-action 的 setup.sh 用它解 SDK 包 → `unzip: command
+      # not found` + exit 127（v1.0.85 首次发版实测踩到）。
+      # Git for Windows 自带 unzip.exe，只是不在 PATH 上；把它所在目录加进去。
+      - name: Ensure unzip on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v unzip >/dev/null 2>&1; then
+            echo "✓ unzip 已可用"
+            exit 0
+          fi
+          GIT_USR="/c/Program Files/Git/usr/bin"
+          if [ -x "$GIT_USR/unzip.exe" ]; then
+            echo "$GIT_USR" >> "$GITHUB_PATH"
+            echo "✓ 已把 $GIT_USR 加入 PATH（Git 自带的 unzip）"
+          else
+            echo '::error title=runner 上没有 unzip::flutter-action 无法解包 SDK，先装 unzip'
+            exit 1
+          fi
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:

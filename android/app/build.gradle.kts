@@ -1,3 +1,7 @@
+// 必须显式 import：Kotlin DSL 里 `java` 会被解析成 Project 的 java 扩展，
+// 写 `java.util.Properties()` 报 Unresolved reference 'util'（CI 实测踩过）。
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -51,8 +55,12 @@ android {
             // 签最后一批通知版」那一步仍然跑得通（轮换前必须先发那一版）。
             val keyPropsFile = rootProject.file("key.properties")
             if (keyPropsFile.exists()) {
-                val props = java.util.Properties()
-                keyPropsFile.inputStream().use { props.load(it) }
+                val props = Properties()
+                // 显式标注 it 的类型：Properties.load 有 InputStream / Reader 两个
+                // 重载，让编译器自己推会报 "Cannot infer type for type parameter R"。
+                keyPropsFile.inputStream().use { input: java.io.InputStream ->
+                    props.load(input)
+                }
                 storeFile = file(props.getProperty("storeFile") ?: "cytest-release.jks")
                 storePassword = props.getProperty("storePassword")
                 keyAlias = props.getProperty("keyAlias") ?: "cytest"
