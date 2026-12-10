@@ -1,12 +1,22 @@
 name: Flutter CI
 
 on:
-  # 只监听 tag：发版是唯一需要出包的时刻。
-  # 之前同时监听 branches: [main]，导致「push main + push tag」同一份代码
-  # 被完整构建两遍（历史上 #20/#21、#22/#23、#24/#25 全是成对的）。
-  # main 的日常验证走本地（flutter analyze + flutter test）或开 PR。
+  # push 同时监听 tag 与 main，但两者做的事完全不同：
+  #   - push tag  → 完整构建 + 出包 + 发 Release
+  #   - push main → 只跑闸门（format / analyze / test / 备份策略），不出包
+  #
+  # 为什么把 main 加回来：之前「push main 什么都不跑」，直推 main 的改动完全不
+  # 经验证，全靠本地 tool/precheck.sh 自觉。2026-11-21 就漏过一次
+  # （unused_local_variable 只在 CI 红）。现在闸门在 CI 里，本地脚本降级为
+  # 「更快的提前反馈」，不再是唯一防线。
+  #
+  # 为什么不会重复构建：历史上曾经监听 main 且**每次都完整出包**，导致
+  # 「push main + push tag」同一份代码被完整构建两遍（#20/#21、#22/#23、
+  # #24/#25 全是成对的）。现在用 build job 里的 RELEASE_REF 把「出包」和
+  # 「验证」拆开：push main 只走闸门，不出包、不上传 artifact。
   push:
     tags: [ 'v*' ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -43,6 +53,16 @@ jobs:
       # GitHub ubuntu runner 的 Android SDK 固定在这里；显式写出是为了让下面
       # 的 cache path 能引用（actions/cache 的 path 不支持 shell 展开）。
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      # 「这次要不要出包」的唯一判据。出包/发版相关的 step 全都看它。
+      #
+      # 为什么抽成一个变量而不是逐条写 if：这个条件原本是
+      # `github.event_name != 'pull_request'`，加了 push main 触发之后它就不再
+      # 等价于「要出包」了（push main 也不该出包）。条件一共被 9 个 step 引用，
+      # 复制 9 份意味着改一处漏一处；这里留一份，9 个 step 只引用变量。
+      #
+      #   push tag / workflow_dispatch → true  → 构建并上传 APK
+      #   push main / pull_request     → false → 只跑闸门，不出包
+      RELEASE_REF: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
 
     steps:
       - name: Checkout
@@ -116,8 +136,14 @@ jobs:
       # setup-go 优先命中 runner 预装的 toolcache，命中时 1~2 秒。
       # cache: false —— 本仓库没有 go.mod/go.sum（单文件 go build），
       # 让 setup-go 去找依赖文件只会打一条「no dependency file」警告。
+      # 注意：Set up Go 与 Build pipeline binaries **不看出包条件**。
+      # 原因：`Build pipeline binaries` 会顺带产出 `assets/pipeline-linux`，
+      # 而 pubspec 声明了这个 asset（.gitignore 里，CI 检出后不存在）。
+      # Windows job 的 `Build Linux engine asset` 步骤注释写明「文件不存在时
+      # flutter analyze 会报 asset_does_not_exist（warning 也是致命的）」。
+      # 这条说法我无法在本机复现验证（不跑 flutter），所以按保守处理：
+      # 让 analyze 的前置在**所有触发**下都成立，代价只是 push main 多花约 15 秒。
       - name: Set up Go
-        if: github.event_name != 'pull_request'
         uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -151,21 +177,21 @@ jobs:
       # 直接缓存解压后的目录：命中时插件看到「已安装」就跳过下载与解压。
       # 放在这里而不是更早：PR 不构建 APK，不需要 NDK。
       - name: Cache Android NDK
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_REF == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.2.13676358
           key: ndk-28.2.13676358-${{ runner.os }}
 
       - name: Cache xray binary
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_REF == 'true'
         uses: actions/cache@v4
         with:
           path: /tmp/xray-cache/libxray.so
           key: xray-${{ runner.os }}-${{ env.XRAY_VERSION }}-arm64
 
       - name: Fetch native binaries
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_REF == 'true'
         run: |
           set -euo pipefail
           JNI=android/app/src/main/jniLibs/arm64-v8a
@@ -189,7 +215,8 @@ jobs:
       # pipeline 二进制由本仓库 engine/pipeline.go 现场编译（与 cytest-app 的
       # tools/pipeline 是同一份源码的副本，改动需两侧同步）。
       - name: Build pipeline binaries
-        if: github.event_name != 'pull_request'
+        # 不看出包条件：它会产出 assets/pipeline-linux，是 Analyze 的前置
+        # （见上面 Set up Go 处的说明）。
         run: |
           set -euo pipefail
           JNI=android/app/src/main/jniLibs/arm64-v8a
@@ -206,16 +233,64 @@ jobs:
           ls -lh "$JNI/libpipeline.so" assets/pipeline-linux
 
       - name: Resolve version
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_REF == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "BUILD_NAME=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_ENV"
-          else
-            echo "BUILD_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          # 单一版本源 = pubspec.yaml 的 `version: x.y.z+n`。
+          # 以前是三轨：pubspec 写死 1.0.0+1（被 CI 覆盖，从没生效）、tag 是唯一
+          # 权威、CI 用 --build-name/--build-number 传值。后果是「本地裸跑
+          # flutter build apk 产出 versionCode=1」，低于线上 84 → 装不上，而
+          # 第一反应往往去怀疑签名（尤其刚做完轮换时）。现在 tag 只当发布触发器，
+          # 版本值一律从 pubspec 读，并且断言两者一致——不一致直接红，不发包。
+          V=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+) *$/\1 \2/p' pubspec.yaml)
+          if [ -z "$V" ]; then
+            echo '::error title=pubspec 版本格式不对::期望 `version: 1.2.3+4`，实际读不到'
+            exit 1
           fi
-          echo "BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          set -- $V
+          PNAME="$1"
+          PNUM="$2"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAGNAME="${GITHUB_REF#refs/tags/v}"
+            if [ "$TAGNAME" != "$PNAME" ]; then
+              echo "::error title=tag 与 pubspec 版本不一致::tag=$TAGNAME pubspec=$PNAME（先改 pubspec 再打 tag）"
+              exit 1
+            fi
+          fi
+          echo "BUILD_NAME=$PNAME" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$PNUM" >> "$GITHUB_ENV"
+          echo "版本源=pubspec：$PNAME+$PNUM"
+
+      # 签名材料注入：轮换之后仓库里就没有 jks 了（`rotate-keystore.sh finalize`
+      # 会把它移出版本控制），而 `android/key.properties` 一直被 .gitignore 覆盖。
+      # 所以 CI 必须自己从 secret 里还原，否则 Gradle 在**配置阶段**就失败
+      #（storeFile 指向不存在的文件），报错看起来像签名问题、实际是缺材料。
+      #
+      # 现在 secret 还没建（轮换尚未开始）：此时只要仓库内仍有 jks 就放行并
+      # 警告，保证这批发版能出去；轮换一旦 finalize，这条警告会变成硬失败。
+      - name: Materialize keystore
+        if: env.RELEASE_REF == 'true'
+        env:
+          BUNDLE: ${{ secrets.ANDROID_KEYSTORE_BUNDLE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${BUNDLE:-}" ]; then
+            if [ -f android/app/cytest-release.jks ]; then
+              echo '::warning title=轮换尚未开始::ANDROID_KEYSTORE_BUNDLE 为空，沿用仓库内 jks（轮换后必须补这个 secret）'
+              exit 0
+            fi
+            echo '::error title=缺少 keystore::仓库内无 jks 且 secret 为空 —— 构建必然在配置阶段失败'
+            exit 1
+          fi
+          printf '%s' "$BUNDLE" | base64 -d > "$RUNNER_TEMP/ks.tgz"
+          tar -xzf "$RUNNER_TEMP/ks.tgz" -C .
+          if [ ! -f android/key.properties ]; then
+            echo '::error title=secret 包结构不对::解包后没有 android/key.properties'
+            exit 1
+          fi
+          echo '✓ 已从 secret 还原 keystore + key.properties'
 
       # 一律按 pubspec.lock 安装（PUB_CMD 在 Resolve 步骤里固定为 get）。
       # 曾经用 upgrade 追最新，结果把带 JNI 实现的插件装进 release 包、
@@ -223,6 +298,203 @@ jobs:
       - name: Flutter pub get
         shell: bash
         run: flutter pub get
+
+      # ------------------------------------------------------------------
+      # 闸门：不需要编译就能跑，push main 也会执行（出包相关 step 都看 RELEASE_REF）
+      # ------------------------------------------------------------------
+
+      - name: Format check
+        # 纯风格门禁：--output=none 不写文件，只靠退出码判定。
+        # 与 Analyze 分开是为了让失败原因一眼可辨——「没格式化」和「有类型错误」
+        # 是两种完全不同的修法，混在一起会白烧一轮排查。
+        #
+        # 范围只到 lib/ test/，不是 `.`：packages/ 下是 vendor 进来的
+        # flutter_inappwebview_android（38 个 .dart、231 个入库文件），那是上游
+        # 代码，格式化它只会制造一个和上游永远对不上的 diff，并让本步永久变红。
+        # tool/ 是一次性脚本，同理不入闸。
+        #
+        # 本地复现：dart format --output=none --set-exit-if-changed lib test
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Backup policy gate (source manifest)
+        # android:allowBackup 未声明时 Android 的默认值是 **true**，即
+        # filesDir/keys/ 的私钥与 SharedPreferences 里的 githubToken /
+        # remotePassword 会进 Auto Backup，换机/云恢复时被一并带走。
+        # 这个默认值是「看不见的」——清单里没有这一行，review 时发现不了。
+        #
+        # 三条属性全部按 error 处理，但理由不是「每条都独立必需」：
+        #   · allowBackup="false" 是主防线，按官方文档**单独就足够**；
+        #   · fullBackupContent="false" 覆盖 API 29-30（minSdk=29，那两代
+        #     不认识 dataExtractionRules）；
+        #   · dataExtractionRules="@xml/data_extraction_rules" 覆盖 API 31+。
+        # 后两条是同一件事在两代 API 上的实现，不是冗余。把它们也设成 error，
+        # 防的是「以后有人把 allowBackup 翻回 true」——比如哪天要加换机迁移，
+        # 最省事的改法就是改回 true，那一刻凭据会静默重新进备份。有这两条兜着，
+        # 翻转一个属性不会同时打开泄露。
+        #
+        # 本步必须区分失败状态，不能只 grep 一个字符串：
+        #   ① 清单文件不存在
+        #   ② 文件在、但 <application> 上没有 allowBackup（默认 true）
+        #   ③ 有属性但不是 false
+        # 后两种的报错文案不同，因为修法不同（补属性 vs 改值）。
+        #
+        # 为什么用纯文本而不是 aapt2：这一步跑在编译之前，读的是源清单这个
+        # 普通 XML。aapt2 dump xmltree 的 `(type 0x12)0x0` 是**已编译 APK** 的
+        # 输出格式，用在这里永远匹配不到（会变成永远失败的假门禁）。
+        #
+        # 为什么不是直接 grep 整个文件：本清单的注释里讨论过这三个属性名，
+        # 一旦真实属性被删、注释留着，全文件 grep 仍会命中 → 门禁永远绿
+        # （fail-open）。所以先用 awk 剥掉 XML 注释，再只取 <application ...>
+        # 起始标签内的属性区。XML 注释不嵌套，单个 in-comment 标志即可正确剥离。
+        #
+        # 本地复现：
+        #   bash tool/precheck.sh   （第 5 步跑的就是这段逻辑）
+        #   或单独看提取结果：
+        #   awk 片段见下方 app_tag()；直接观察：grep -n '<application' -A8 android/app/src/main/AndroidManifest.xml
+        shell: bash
+        run: |
+          set -euo pipefail
+          M=android/app/src/main/AndroidManifest.xml
+          if [ ! -f "$M" ]; then
+            echo '::error title=清单缺失::找不到 android/app/src/main/AndroidManifest.xml'
+            exit 1
+          fi
+
+          # ---- 提取器 + 自检 ----
+          # 这一块在 build.yml 的两层门禁与 tool/precheck.sh 第 5 步各有一份，
+          # 三份**必须逐字一致**（改一处改三处）。刻意保持逐字一致，就是为了
+          # 让漂移可以用 diff 一眼看出来。
+          #
+          # 剥 XML 注释（XML 注释不嵌套，单个 in-comment 标志足够），再只取
+          # 从 <application 起、到**第一个 >** 止的起始标签；无参数时读 stdin。
+          app_tag() {
+            awk '
+              {
+                line = $0; out = ""
+                while (line != "") {
+                  if (inc) { p = index(line, "-->"); if (p) { line = substr(line, p+3); inc = 0 } else { line = "" } }
+                  else     { p = index(line, "<!--"); if (p) { out = out substr(line, 1, p-1); line = substr(line, p+4); inc = 1 } else { out = out line; line = "" } }
+                }
+                if (!f) { p = index(out, "<application"); if (p) { f = 1; out = substr(out, p) } }
+                if (f) { q = index(out, ">"); if (q) { printf "%s", buf substr(out, 1, q); exit } buf = buf out " " }
+              }' "${1:--}"
+          }
+
+          # 自检必须**双向 + 限定作用域**，只测一个方向的自检会撒谎：
+          #   ① 只测「不该命中的不命中」→ 提取器退化成恒返回空时仍然绿，
+          #      自检告诉你「逻辑正常」，而门禁已经废了；
+          #   ② 不测作用域 → 单行清单下若吞掉子标签，子标签的 false 会顶掉
+          #      application 上的 true，是 fail-open。
+          # 三个探针共用同一个匹配串，所以表驱动就够，成本 12 行。
+          probe() {  # $1=期望(match|nomatch) $2=样本 $3=失败说明
+            local got=nomatch
+            if printf '%s\n' "$2" | app_tag | grep -q 'allowBackup="false"'; then got=match; fi
+            if [ "$got" != "$1" ]; then
+              echo "::error title=门禁自检失败::$3"
+              exit 1
+            fi
+          }
+          probe nomatch '<manifest><!-- android:allowBackup="false" --><application android:label="x"></application></manifest>' '注释里的字面量被当成了真实属性（fail-open）'
+          probe match   '<manifest><application android:allowBackup="false"></application></manifest>' '提取器取不到真属性（恒返回空？），门禁已失效'
+          probe nomatch '<manifest><application android:allowBackup="true"><activity android:allowBackup="false"/></application></manifest>' '提取器越过了起始标签，把子标签属性当成了 application 的（fail-open）'
+
+          TAG=$(app_tag "$M")
+          if [ -z "$TAG" ]; then
+            echo '::error title=找不到 application 标签::源清单里没有 <application ...>，结构异常'
+            exit 1
+          fi
+
+          if ! printf '%s' "$TAG" | grep -q 'android:allowBackup'; then
+            echo '::error title=allowBackup 未声明::未声明即默认 true，私钥与凭据会进云备份。应在 <application> 上声明 android:allowBackup="false"'
+            exit 1
+          fi
+          if ! printf '%s' "$TAG" | grep -q 'android:allowBackup="false"'; then
+            echo '::error title=allowBackup 不是 false::属性存在但值不是 "false"'
+            exit 1
+          fi
+
+          if ! printf '%s' "$TAG" | grep -q 'android:fullBackupContent="false"'; then
+            echo '::error title=fullBackupContent 不是 false::API 29-30 只读这个属性，缺失或非 false 会让纵深防御退化成单点（allowBackup 一旦被翻回 true 就直接泄露）'
+            exit 1
+          fi
+
+          R=android/app/src/main/res/xml/data_extraction_rules.xml
+          if ! printf '%s' "$TAG" | grep -q 'android:dataExtractionRules="@xml/data_extraction_rules"'; then
+            echo '::error title=dataExtractionRules 未指向预期资源::API 31+ 只读这个属性，必须为 @xml/data_extraction_rules'
+            exit 1
+          fi
+          if [ ! -f "$R" ]; then
+            echo "::error title=排除规则文件缺失::属性指向 @xml/data_extraction_rules，但 $R 不存在"
+            exit 1
+          fi
+
+          echo '✓ 源清单 allowBackup=false + fullBackupContent=false + dataExtractionRules=@xml/data_extraction_rules'
+
+      - name: Keystore rotation pending
+        # ⚠️ 本步现在只出 warning，不出 error —— 这是**有意为之**，不是遗漏。
+        #
+        # 轮换签名密钥被推迟了：必须先发一版「用旧 key 签的通知版」，否则存量
+        # 用户没有任何渠道被告知要卸载重装（App 无版本检查机制），旧 key 的
+        # 覆盖安装能力就永远关不掉。在这个前提下把本步写成 error 会让 CI 立刻
+        # 变红、把发版卡死。
+        #
+        # ⚠️ 轮换落地时，把下面两处 `::warning` 改成 `::error` 即可 ——
+        #    这是本文件里唯一需要人工改动的地方。
+        #
+        # 为什么必须留这条：密钥与口令已经进了 git 历史，从 HEAD 删掉不等于撤销
+        # （`git show <commit>:android/app/cytest-release.jks` 仍能取回），所以
+        # 这件事不能靠「记得做」，得靠门禁一直提醒。
+        #
+        # 本地复现：
+        #   git ls-files | grep '\.jks$'
+        #   grep -nE 'storePassword *= *"' android/app/build.gradle.kts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 先断言被检查的文件真的存在。不加这一行会出假绿：
+          # `grep -q ... no_such_file` 退出码 2，`if` 判为假，于是打印
+          # 「✓ 无明文口令」—— 文件被改名/移动后门禁反而放行（已实测）。
+          if [ ! -f android/app/build.gradle.kts ]; then
+            echo '::error title=找不到 build.gradle.kts::路径变了，本门禁已失效（不是口令问题）'
+            exit 1
+          fi
+          hit=0
+          # 用命令替换而不是 `git ls-files | grep -q`：pipefail 下 grep -q 提前
+          # 关管道会给 git 一个 SIGPIPE，仓库变大后会变成假绿/假红。
+          if [ -n "$(git ls-files '*.jks')" ]; then
+            echo '::warning title=签名密钥仍在仓库::git ls-files 命中 .jks —— 任何人 clone 后可签出可覆盖安装的包。轮换完成后本步应升级为 error'
+            hit=1
+          fi
+          if grep -qE 'storePassword *= *"' android/app/build.gradle.kts; then
+            echo '::warning title=口令明文仍在仓库::build.gradle.kts 内联 storePassword，且已留在 git 历史。轮换完成后本步应升级为 error'
+            hit=1
+          fi
+          if [ "$hit" -eq 1 ]; then
+            echo '（提醒：轮换时新 keystore 必须用新口令，不能沿用旧口令）'
+          else
+            echo '✓ 仓库内无 .jks、无明文口令'
+          fi
+
+      # 反忽略规则一致性：jks 的「不要忽略我」规则有**两处**（根 .gitignore 与
+      # android/.gitignore，git 里更深目录优先）。`rotate-keystore.sh finalize`
+      # 早期只删根那条，于是 `git rm --cached` 之后文件仍未被忽略 → untracked →
+      # 下一次 `git add -A` 把旧 key 原样加回仓库，而轮换看起来"做完了"。
+      # 半清状态必然是 bug，判据是结构性的，不依赖任何人的记忆。
+      #
+      # 注：`grep -c` 无命中时退出码 1，在 `$(...)` 里会让赋值失败、`set -e` 直接
+      # 中止，所以必须 `|| true`。
+      - name: Keystore negation consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=$(grep -c '^!android/app/cytest-release.jks$' .gitignore || true)
+          b=$(grep -c '^!app/cytest-release.jks$' android/.gitignore || true)
+          echo "反忽略规则：根 .gitignore=$a 处，android/.gitignore=$b 处"
+          if [ "${a:-0}" != "${b:-0}" ]; then
+            echo "::error title=反忽略规则只清了一半::根=$a、android=$b —— finalize 跑过但没清干净，下一次 git add -A 会把旧 key 加回来"
+            exit 1
+          fi
+          echo '✓ 两处反忽略规则同进同退'
 
       - name: Analyze
         # 不能用 `|| true`：那会把 error 的退出码一起吞掉，即使 analyze 报 error
@@ -234,12 +506,43 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Unit tests
-        run: flutter test
+        # 直接带 --coverage：下一步只做解析，避免为了覆盖率再跑一遍（省一半时间）。
+        run: flutter test --coverage
+
+      - name: Coverage floor
+        # 地板值 65，实测基线 66.45%（3733/5618，2026-12-10 全量重测）。
+        # 留约 1.45 个点余量是为了避免抖动误伤，不是给退化留空间：
+        # 这个门禁的语义是「不许掉下来」，不是「尽量高」。
+        # 换算：再掉 82 行已覆盖代码、或新增 130 行零覆盖代码，就会击穿。
+        #
+        # 补完三个 0% 模块（lib/data/remote.dart、lib/data/censys_windows.dart、
+        # lib/data/socks_socket.dart）之后，应把 65 上调到 70。
+        #
+        # 本地复现：
+        #   flutter test --coverage
+        #   awk -F: '/^LF:/{f+=$2} /^LH:/{h+=$2} END{printf "%.2f%%\n", h*100/f}' coverage/lcov.info
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f coverage/lcov.info ]; then
+            echo '::error title=缺少覆盖率数据::coverage/lcov.info 不存在（Unit tests 是否真的带了 --coverage？）'
+            exit 1
+          fi
+          pct=$(awk -F: '/^LF:/{f+=$2} /^LH:/{h+=$2} END{ if (f==0) printf "0.00"; else printf "%.2f", h*100/f }' coverage/lcov.info)
+          lf=$(awk -F: '/^LF:/{f+=$2} END{print f+0}' coverage/lcov.info)
+          lh=$(awk -F: '/^LH:/{h+=$2} END{print h+0}' coverage/lcov.info)
+          echo "行覆盖率 ${pct}%（${lh}/${lf}），地板 65%"
+          if awk -v p="$pct" 'BEGIN{ exit (p+0 < 65) ? 1 : 0 }'; then
+            echo '✓ 覆盖率不低于地板'
+          else
+            echo "::error title=覆盖率低于地板::${pct}%（${lh}/${lf}）< 65%"
+            exit 1
+          fi
 
       # PR 上只做「能不能过」的校验（analyze + test），不出包：
       # 出包要 3~4 分钟，而 PR 的产物没人装。要验包用 workflow_dispatch 手动触发。
       - name: Build release APK
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_REF == 'true'
         run: |
           set -euo pipefail
           flutter build apk --release --target-platform android-arm64 --build-name="${BUILD_NAME}" --build-number="${BUILD_NUMBER}" 2>&1 | tee /tmp/build.log
@@ -254,10 +557,220 @@ jobs:
           fi
           ls -lh build/app/outputs/flutter-apk/
 
+      # 签名断言：出厂 APK 必须是用仓库里那把 release key 签的，且不能是 debug key。
+      #
+      # 为什么必须有：`build.gradle.kts` 现在是无条件 release 签名，但**没有任何
+      # 断言证明这件事**。一旦有人图快把 signingConfig 换成 debug（或 CI 里
+      # keystore 缺失后回落），产物照样能装能跑、CI 全绿，而存量用户装不上。
+      # 这种「下载了新版却装不上」会被误判成签名轮换出的问题，是最贵的误诊路径。
+      #
+      # 判据分三层，缺一层留一个盲区：
+      #   ① 结构 —— apksigner 真解析出了证书块（工具挂了/输出格式变了要红）
+      #   ② 不是 debug —— DN 里不得出现 CN=Android Debug。不能用「指纹 != 已知
+      #      debug 指纹」判：debug 指纹每台机器都不同，那条路走不通。
+      #   ③ 指纹钉死 —— 与 EXPECTED_SHA256 逐字符比对。**不能从 keystore 现算**，
+      #      那是自己跟自己比，换掉 keystore 之后门禁照样绿。
+      #
+      # 只认 apksigner 的输出，不正则 keytool：keytool 的字段名随系统语言本地化
+      #（中文 Windows 是「所有者:」），按字段名 grep 的门禁会在别人机器上静默失效。
+      # apksigner 的本地化只发生在 JDK 异常层，stdout 是硬编码英文。
+      #
+      # 轮换签名密钥时：把下面的 EXPECTED_SHA256 换成新证书的值（来源写进提交信息）。
+      - name: Signing assertion
+        if: env.RELEASE_REF == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error title=缺少 APK::找不到 $APK（不是签名问题）"
+            exit 1
+          fi
+
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK" ]; then
+            echo '::error title=缺少 Android SDK 环境变量::ANDROID_SDK_ROOT / ANDROID_HOME 都为空（不是签名问题）'
+            exit 1
+          fi
+          # 版本必须 sort -V：字典序下 9.0.0 > 37.0.0，会挑到错的 build-tools。
+          AS=$(ls -1d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$AS" ]; then
+            echo '::error title=找不到 apksigner::build-tools 下没有 apksigner（不是签名问题）'
+            exit 1
+          fi
+
+          # `if !` 是必须的：set -e 下 verify 非零退出会在打出任何 ::error 之前
+          # 就终止整步，日志里只剩 apksigner 的原始 stderr，看不到「哪一层断言
+          # 没过」。签名损坏与「未签名」要能指向不同的修法。
+          if ! OUT=$("$AS" verify --print-certs "$APK"); then
+            echo '::error title=APK 签名校验失败::apksigner verify 返回非零（签名损坏 / 未签名）'
+            exit 1
+          fi
+          printf '%s\n' "$OUT"
+
+          EXPECTED_SHA256=3e99c62a2207aa15f9807be37696ef3065317bb5ce2cde83d638a37b2784a5a2
+          # awk 收第一行而不是 head -1：pipefail 下 head 提前关管道会给上游 SIGPIPE。
+          ACTUAL=$(printf '%s\n' "$OUT" \
+            | sed -nE 's/^Signer #1 certificate SHA-256 digest: *//p' \
+            | tr 'A-Z' 'a-z' \
+            | awk 'NR==1{v=$0} END{printf "%s", v}')
+
+          if [ -z "$ACTUAL" ]; then
+            echo '::error title=签名输出里没有证书指纹::apksigner 没解析出证书（未签名 / 输出格式已变）'
+            exit 1
+          fi
+          if grep -q 'CN=Android Debug' <<<"$OUT"; then
+            echo '::error title=APK 被 debug key 签名::release 包用了 debug signingConfig'
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED_SHA256" ]; then
+            echo "::error title=签名指纹与期望值不符::期望 $EXPECTED_SHA256，实际 $ACTUAL"
+            echo '（刚做过签名轮换的话，改本步的 EXPECTED_SHA256）'
+            exit 1
+          fi
+          echo "✓ APK 由仓库 release key 签名，指纹 ${ACTUAL}"
+
+      # APK 结构断言：Android 侧以前**完全没有**这类防线（Windows 侧早就有
+      # `bin\xray.exe` / `bin\pipeline.exe` 的 6 行断言，这里抄过来）。
+      # 一旦 CI 里「拉原生二进制」那步被跳过或改错路径，APK 照样能装能开，
+      # 一跑测试才报「引擎不可用」—— 而这批改动恰好动了 jniLibs 的取法。
+      #
+      # 版本号一并断言：本地裸跑 `flutter build apk` 会出 versionCode=1（pubspec
+      # 是 1.0.0+1），低于线上就是「下载了新版却装不上」，且会被误判成签名问题。
+      # 这里把「包里的版本 == 本次构建的版本」变成 CI 的硬约束。
+      - name: APK structure assertion
+        if: env.RELEASE_REF == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error title=缺少 APK::找不到 $APK"
+            exit 1
+          fi
+          # 先落成变量再匹配：unzip 的清单可能上千行，直接管道给 grep -q 会在
+          # pipefail 下因 SIGPIPE 变成假红。
+          ENTRIES=$(unzip -Z1 "$APK")
+          miss=0
+          for p in lib/arm64-v8a/libxray.so lib/arm64-v8a/libpipeline.so lib/arm64-v8a/libapp.so; do
+            # here-string 而不是管道：管道 + grep -q 提前退出会给上游 SIGPIPE。
+            if grep -qxF "$p" <<<"$ENTRIES"; then
+              echo "✓ $p"
+            else
+              echo "::error title=APK 缺少 $p::原生二进制没进包（能装能开，但引擎不可用）"
+              miss=1
+            fi
+          done
+          if [ "$miss" -ne 0 ]; then exit 1; fi
+
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          A2=$(ls -1d "$SDK"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$A2" ]; then
+            echo '::error title=找不到 aapt2::SDK 环境问题（不是打包问题）'
+            exit 1
+          fi
+          BADGING=$("$A2" dump badging "$APK" | sed -nE "s/^package: name='[^']*' versionCode='([^']*)' versionName='([^']*)'.*/\1 \2/p")
+          # 位置参数把两个值拆开，避免 ${VAR%% *} 那类容易写错的解析
+          set -- $BADGING
+          VC="${1:-}"; VN="${2:-}"
+          echo "APK versionCode=$VC versionName=$VN（期望 $BUILD_NUMBER / $BUILD_NAME）"
+          if [ "$VC" != "$BUILD_NUMBER" ] || [ "$VN" != "$BUILD_NAME" ]; then
+            echo "::error title=APK 版本号与本次构建不符::期望 $BUILD_NUMBER / $BUILD_NAME，实际 $VC / $VN"
+            exit 1
+          fi
+          echo '✓ APK 结构完整、版本号与构建一致'
+
+      - name: Backup policy gate (merged manifest)
+        # 第二层：源清单只覆盖我们自己写的那份，而**依赖库的清单会被合并进来**，
+        # 一个库将来声明 android:allowBackup="true" 就能绕过上一层门禁。
+        # 所以这一层不是补充，是必需。
+        #
+        # 只能在出包之后跑（merged manifest 由 AGP 在编译期生成），所以放在
+        # Build release APK 之后，并沿用同一个 RELEASE_REF 条件。
+        #
+        # 路径随 AGP 版本变过（merged_manifests/release/ 与
+        # .../release/processReleaseManifest/ 都见过），所以用 find 定位而不是
+        # 写死——写死一个没验证过的路径，等于让门禁静默变成空操作。
+        #
+        # ⚠️ 根目录必须是 **build/app/intermediates**，不是 android/app/build/：
+        # `android/build.gradle.kts` 把 rootProject.buildDirectory 重定向到
+        # `<repo>/build/<module>`，所以 app 模块产物落在 `build/app/` 下 ——
+        # 同一个 job 里的 APK 也是从 `build/app/outputs/flutter-apk/` 取的。
+        # 写成 android/app/build/... 会永远找不到，让每个 tag 都卡在这里。
+        #
+        # ⚠️ 也不能只用 `-path '*merged*'`：AGP 9 实际产出的是
+        # `packaged_manifests`，名字里没有 merged。判据改成「release 变体下的
+        # AndroidManifest.xml」，产出目录改名不再影响本门禁。
+        #
+        # 本地复现（先 flutter build apk --release）：
+        #   find build/app/intermediates -name AndroidManifest.xml -path '*release*'
+        if: env.RELEASE_REF == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # -print -quit 而不是 `| head -1`：pipefail 下 head 提前关闭管道会给
+          # find 一个 SIGPIPE（实测 3000 个命中时 exit=141），赋值语句在 set -e
+          # 下直接终止 → 门禁假红，而报错信息完全指不到真因。
+          F=$(find build/app/intermediates -name AndroidManifest.xml -path '*release*' -print -quit 2>/dev/null || true)
+          if [ -z "$F" ]; then
+            F=$(find build/app/intermediates -name AndroidManifest.xml -print -quit 2>/dev/null || true)
+          fi
+          if [ -z "$F" ]; then
+            echo '::error title=找不到合并清单::build/app/intermediates 下没有 AndroidManifest.xml —— 门禁失效（AGP 换了输出路径？）'
+            exit 1
+          fi
+
+          # ---- 提取器 + 自检 ----
+          # 与源清单层**逐字一致**（这一块在 build.yml 两层与 tool/precheck.sh
+          # 第 5 步各有一份，改一处改三处）。刻意逐字一致，让漂移能 diff 出来。
+          # 注意：提取器与自检一致，但两层的**断言集不同**（合并层只断言
+          # allowBackup，避免依赖库注入合法取值造成假红）——抽公共脚本时
+          # 不要把两层合并成一份配置。
+          app_tag() {
+            awk '
+              {
+                line = $0; out = ""
+                while (line != "") {
+                  if (inc) { p = index(line, "-->"); if (p) { line = substr(line, p+3); inc = 0 } else { line = "" } }
+                  else     { p = index(line, "<!--"); if (p) { out = out substr(line, 1, p-1); line = substr(line, p+4); inc = 1 } else { out = out line; line = "" } }
+                }
+                if (!f) { p = index(out, "<application"); if (p) { f = 1; out = substr(out, p) } }
+                if (f) { q = index(out, ">"); if (q) { printf "%s", buf substr(out, 1, q); exit } buf = buf out " " }
+              }' "${1:--}"
+          }
+
+          # 自检必须双向 + 限定作用域（理由同源清单层）。
+          probe() {  # $1=期望(match|nomatch) $2=样本 $3=失败说明
+            local got=nomatch
+            if printf '%s\n' "$2" | app_tag | grep -q 'allowBackup="false"'; then got=match; fi
+            if [ "$got" != "$1" ]; then
+              echo "::error title=门禁自检失败::$3"
+              exit 1
+            fi
+          }
+          probe nomatch '<manifest><!-- android:allowBackup="false" --><application android:label="x"></application></manifest>' '注释里的字面量被当成了真实属性（fail-open）'
+          probe match   '<manifest><application android:allowBackup="false"></application></manifest>' '提取器取不到真属性（恒返回空？），门禁已失效'
+          probe nomatch '<manifest><application android:allowBackup="true"><activity android:allowBackup="false"/></application></manifest>' '提取器越过了起始标签，把子标签属性当成了 application 的（fail-open）'
+
+          TAG=$(app_tag "$F")
+          if [ -z "$TAG" ]; then
+            echo "::error title=合并清单里找不到 application 标签::结构异常（$F）"
+            exit 1
+          fi
+          if ! printf '%s' "$TAG" | grep -q 'android:allowBackup'; then
+            echo "::error title=合并清单无 allowBackup::未声明即默认 true（$F）"
+            exit 1
+          fi
+          if ! printf '%s' "$TAG" | grep -q 'android:allowBackup="false"'; then
+            echo "::error title=合并清单 allowBackup 不是 false::可能被某个依赖库覆盖（$F）"
+            exit 1
+          fi
+          echo "✓ 合并清单 allowBackup=false（$F）"
+
       # 把「这次到底用了什么版本」固化下来：构建不可复现，但必须可追溯。
       # 同时写进 Job Summary（点开 run 就能看到）和 versions.txt（跟 release 一起发）。
       - name: Record resolved versions
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_REF == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -296,7 +809,7 @@ jobs:
       # 两平台都要出包，所以 APK 一律上传成 artifact，
       # 由最后的 release job 统一发（避免两个 job 并发去改同一个 Release）。
       - name: Upload APK
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ env.RELEASE_REF == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: cytest-flutter-apk
@@ -317,6 +830,11 @@ jobs:
     name: Build Windows
     runs-on: windows-latest
     timeout-minutes: 40
+    # Windows 全套要 ~40 分钟（NDK/WebView2/nuget/Inno Setup），而 push main 的
+    # 日常验证不需要两个平台各跑一遍 Dart 闸门——PR 已经跑过，且两边跑的是
+    # 同一份 Dart 代码、同一套 analyze/test。
+    # 所以：push main 跳过整个 Windows job；tag / dispatch / PR 照旧。
+    if: ${{ github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') }}
 
     steps:
       - name: Checkout
@@ -377,12 +895,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "BUILD_NAME=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_ENV"
-          else
-            echo "BUILD_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          # 单一版本源 = pubspec.yaml 的 `version: x.y.z+n`。
+          # 以前是三轨：pubspec 写死 1.0.0+1（被 CI 覆盖，从没生效）、tag 是唯一
+          # 权威、CI 用 --build-name/--build-number 传值。后果是「本地裸跑
+          # flutter build apk 产出 versionCode=1」，低于线上 84 → 装不上，而
+          # 第一反应往往去怀疑签名（尤其刚做完轮换时）。现在 tag 只当发布触发器，
+          # 版本值一律从 pubspec 读，并且断言两者一致——不一致直接红，不发包。
+          V=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+) *$/\1 \2/p' pubspec.yaml)
+          if [ -z "$V" ]; then
+            echo '::error title=pubspec 版本格式不对::期望 `version: 1.2.3+4`，实际读不到'
+            exit 1
           fi
-          echo "BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          set -- $V
+          PNAME="$1"
+          PNUM="$2"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAGNAME="${GITHUB_REF#refs/tags/v}"
+            if [ "$TAGNAME" != "$PNAME" ]; then
+              echo "::error title=tag 与 pubspec 版本不一致::tag=$TAGNAME pubspec=$PNAME（先改 pubspec 再打 tag）"
+              exit 1
+            fi
+          fi
+          echo "BUILD_NAME=$PNAME" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$PNUM" >> "$GITHUB_ENV"
+          echo "版本源=pubspec：$PNAME+$PNUM"
 
       - name: Flutter pub get
         shell: bash

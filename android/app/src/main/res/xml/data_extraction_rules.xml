@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  备份提取规则（API 31+ / Android 12 起生效）。
+
+  为什么要有这个文件：AndroidManifest.xml 里的 android:allowBackup="false"
+  已经是主防线，但部分 OEM 的自定义系统会忽略该标志，仍把应用数据带进
+  云备份或换机迁移。这份规则在系统层面再排一次，属于纵深防御。
+
+  为什么要全量排除而不是精确排除 keys/：
+  本应用唯一有价值的本地数据就是凭据（githubToken / remotePassword /
+  vlessLinks 在 SharedPreferences，SSH 私钥在 filesDir/keys/），而历史记录
+  换机丢失的代价可控。精确排除需要同时维护 fullBackupContent（API 29-30）
+  与 dataExtractionRules（API 31+）两份文件，规则写错时是"新机型看着对、
+  老机型在漏"，比全量排除更危险。
+
+  注意 domain="file" 必须列出来：filesDir/keys/ 属于 file 域，只写 root
+  虽然理论上覆盖，但显式列出更不易被后人误删。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>

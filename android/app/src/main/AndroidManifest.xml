@@ -2,10 +2,33 @@
     <!-- release 包只合并 main，这条必须写在 main 里；否则 app UID 无权创建 AF_INET
          socket，xray 子进程无法 listen，WebView 也加载不了任何网页。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 云备份必须关掉：SharedPreferences 里的 githubToken / remotePassword /
+         vlessLinks 与 filesDir/keys/ 下的 SSH 私钥都是明文，而 allowBackup
+         的默认值是 true，会把它们带进 Google 云备份与 D2D 迁移，等于把凭据
+         复制到另一台设备和云端。
+
+         下面三个属性里，把 allowBackup 置为 false 是**主防线，按官方文档它
+         单独就足够**（同时关掉云备份与 D2D 迁移）。另两个是纵深防御，防的
+         不是"今天"，是"以后有人把它翻回 true" —— 比如哪天要加换机迁移，
+         最省事的改法就是把 allowBackup 改回 true，那一刻凭据会静默重新进
+         备份。有这两条兜着，翻转一个属性不会同时打开泄露：
+           · 把 fullBackupContent 置为 false → 覆盖 API 29-30（minSdk=29），
+             那两代不认识 dataExtractionRules，只读这个属性；
+           · 让 dataExtractionRules 指向 res/xml/data_extraction_rules.xml
+             → 覆盖 API 31+，逐 domain 排除（见该文件注释）。
+         两者是同一件事在两代 API 上的实现，不是冗余；allowBackup 则是总闸。
+
+         注意：本注释刻意不写出属性赋值原文（形如 属性名 + 等号 + 引号值），
+         因为 CI 的备份策略门禁是按文本匹配源清单的 —— 注释里出现同样的字面
+         量，会让门禁在属性真的被删掉之后仍然通过。改这段注释时别把字面量写
+         回来。 -->
     <application
         android:label="cytest"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,7 +1,7 @@
 name: cytest
 description: 候选代理筛选工具（Flutter 版）
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.85+85
 
 environment:
   sdk: ^3.5.0

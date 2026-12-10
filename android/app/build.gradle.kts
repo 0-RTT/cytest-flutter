@@ -40,10 +40,29 @@ android {
         create("release") {
             // 固定签名：本地与 CI 必须一致，否则覆盖安装会报「与已安装应用签名不同」
             // 个人项目，keystore 随仓库分发；若将来公开分发请改用 secrets 注入
-            storeFile = file("cytest-release.jks")
-            storePassword = "cytest123"
-            keyAlias = "cytest"
-            keyPassword = "cytest123"
+            //
+            // key.properties 存在时优先读它 —— 这是签名轮换的落点：
+            // `tool/rotate-keystore.sh finalize` 会把 jks 移出版本控制、把新口令
+            // 写进 android/key.properties（该文件已被 android/.gitignore 覆盖）。
+            // 如果这里不读它，finalize 之后 release 构建会在**配置阶段**报
+            // 「keystore not found」—— 那是构建直接失败，但看起来像签名错误。
+            //
+            // 没有 key.properties 时回落到仓库内 jks + 旧口令：这样「用旧 key
+            // 签最后一批通知版」那一步仍然跑得通（轮换前必须先发那一版）。
+            val keyPropsFile = rootProject.file("key.properties")
+            if (keyPropsFile.exists()) {
+                val props = java.util.Properties()
+                keyPropsFile.inputStream().use { props.load(it) }
+                storeFile = file(props.getProperty("storeFile") ?: "cytest-release.jks")
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias") ?: "cytest"
+                keyPassword = props.getProperty("keyPassword")
+            } else {
+                storeFile = file("cytest-release.jks")
+                storePassword = "cytest123"
+                keyAlias = "cytest"
+                keyPassword = "cytest123"
+            }
         }
     }
 
