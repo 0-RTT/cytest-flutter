@@ -5,8 +5,7 @@ import 'package:cytest/data/node_template.dart';
 
 /// 这份 YAML 要能直接被 mihomo 加载，
 /// 段落缺失或格式写错都不会报错，只会静默失效，所以必须逐段钉住。
-const _ws =
-    'vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443'
+const _ws = 'vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443'
     '?encryption=none&security=tls&type=ws&host=cf.example.com&path=%2Fws'
     '&sni=cf.example.com#A';
 
@@ -66,7 +65,9 @@ void main() {
       expect('      - A\n'.allMatches(y).length, 2);
     });
 
-    test('规则顺序：private → lancidr → 内网段 → reject → google/proxy → direct → cncidr → MATCH', () {
+    test(
+        '规则顺序：private → lancidr → 内网段 → reject → google/proxy → direct → cncidr → MATCH',
+        () {
       final y = buildMihomoConfig(const ['$_ws']).yaml;
       int at(String s) => y.indexOf(s);
       expect(at('RULE-SET,private'), greaterThan(-1));
@@ -114,9 +115,9 @@ void main() {
     });
 
     test('关闭广告：reject provider 与 RULE-SET,reject 一起消失', () {
-      final y =
-          buildMihomoConfig(const [_ws], options: const MihomoOptions(blockAds: false))
-              .yaml;
+      final y = buildMihomoConfig(const [_ws],
+              options: const MihomoOptions(blockAds: false))
+          .yaml;
       expect(y, isNot(contains('reject.txt')));
       expect(y, isNot(contains('RULE-SET,reject')));
       expect(y, contains('RULE-SET,proxy'));

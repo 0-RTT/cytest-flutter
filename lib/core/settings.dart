@@ -258,6 +258,26 @@ class AppSettings {
     return stored;
   }
 
+  /// 引擎 config.json 的字段集。
+  ///
+  /// **绝不包含 httpProxy** —— 原因见 `pipeline.dart` 里那段长注释
+  /// （`_configJson` 上方）：原版优选 IP 测速永远直连，App 侧一旦塞入
+  /// httpProxy，用户填个非 HTTP 代理就会让全部候选报「代理隧道失败」，
+  /// 表面看像「所有节点都挂了」。
+  ///
+  /// 字段名与顺序是和引擎约定死的，`test/` 里有断言 JSON 文本的用例，
+  /// 改顺序会红。pipeline 与 remote 两条路径共用这一份，避免两处漂移。
+  Map<String, Object?> toEngineJson() => {
+        'TargetSHA1Hash': fingerprint,
+        'MaxSha1Concurrency': sha1Concurrency,
+        'speedTestURL': speedUrl,
+        'dialTimeout': dialTimeout,
+        'downloadTimeout': downloadTimeout,
+        'maxLatencyConcurrency': latencyConcurrency,
+        'maxSpeedConcurrency': speedConcurrency,
+        'maxLatency': maxLatency,
+      };
+
   Map<String, dynamic> toJson() => {
         'speedUrl': speedUrl,
         // 必须写回：漏写这一行，用户点一次保存就会把延迟地址「删掉」，

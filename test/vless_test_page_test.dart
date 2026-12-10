@@ -7,11 +7,11 @@ import 'package:cytest/state/app_state.dart';
 import 'package:cytest/ui/pages/publish_page.dart';
 import 'package:cytest/ui/pages/vless_test_page.dart';
 
-const _template =
-    'vless://8b1c2d3e-4f5a-4b6c-8d9e-0a1b2c3d4e5f@1.2.3.4:443'
+const _template = 'vless://8b1c2d3e-4f5a-4b6c-8d9e-0a1b2c3d4e5f@1.2.3.4:443'
     '?encryption=none&security=tls&type=ws#test';
 
-LinkTestResult _done(String host, int port, {int latency = 20, double speed = 1}) =>
+LinkTestResult _done(String host, int port,
+        {int latency = 20, double speed = 1}) =>
     LinkTestResult(
       link: 'vless://x@$host:$port',
       name: '节点 $host',

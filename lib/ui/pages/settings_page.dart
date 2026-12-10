@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/file_pick.dart';
 import '../../core/settings.dart';
 import '../../data/github.dart';
+import '../../data/known_hosts.dart';
 import '../../state/app_state.dart';
 import '../widgets/glass.dart';
 
@@ -248,8 +249,12 @@ class _SettingsPageState extends State<SettingsPage> {
       githubRepo: repoInput.isEmpty ? '' : parseRepoSlug(repoInput),
       githubToken: _ghToken.text.trim(),
       // 文件名同样走「空串=默认」：空文件名会把订阅写到仓库根目录。
-      subPath: _subPath.text.trim().isEmpty ? Defaults.subPath : _subPath.text.trim(),
-      yamlPath: _yamlPath.text.trim().isEmpty ? Defaults.yamlPath : _yamlPath.text.trim(),
+      subPath: _subPath.text.trim().isEmpty
+          ? Defaults.subPath
+          : _subPath.text.trim(),
+      yamlPath: _yamlPath.text.trim().isEmpty
+          ? Defaults.yamlPath
+          : _yamlPath.text.trim(),
       remoteHost: _remoteHost.text.trim(),
       remotePort: intOf(_remotePort, base.remotePort),
       remoteUser: _remoteUser.text.trim(),
@@ -717,7 +722,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Form(
           key: _formKey,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
             children: [
               if (state.booting) _bootingNotice(theme),
               _sectionHeader(theme, '线路与代理'),
@@ -834,15 +839,15 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 真正的护栏是「只写脏字段 + 只同步未编辑字段」，用户此刻输入什么都不会
   /// 被读盘结果覆盖，也不会被写回成默认值。
   Widget _bootingNotice(ThemeData theme) => Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 12),
         child: GlassCard(
           shadow: false,
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(
             children: [
               Icon(PhosphorIconsRegular.hourglass,
                   size: 16, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   '正在读取本机保存的设置…读完会自动同步；你已经改过的项不会被覆盖。',
@@ -891,7 +896,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _multiline('VLESS 链接', _vless,
               hint: 'vless://uuid@host:443?type=xhttp&security=tls&...'),
           _caption('每行一条，取第一条可解析的'),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           _proxyIpsActions(),
           _caption('从文件加载，不在此展示内容；使用时自动替换 VLESS 路径里的回源 ip:port。'),
         ];
@@ -942,11 +947,23 @@ class _SettingsPageState extends State<SettingsPage> {
           _text('用户', _remoteUser, hint: '默认 root'),
           _text('密码', _remotePassword, obscure: true),
           _text('私钥路径', _remoteKey,
-              hint: '留空则用密码',
-              onPick: _pickKeyFile,
-              pickTooltip: '选择私钥文件'),
+              hint: '留空则用密码', onPick: _pickKeyFile, pickTooltip: '选择私钥文件'),
           _caption('点右侧文件夹选私钥：无后缀的 id_rsa 也能选，'
               '选中后会复制一份到应用目录（原文件可以删）。'),
+          _caption('主机指纹按 TOFU 校验：首次连接记下，之后必须逐字节一致。'
+              '服务器重装或换机后指纹会变、连接被直接拒绝 —— 确认是同一台机器再重置。'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _resetKnownHost,
+              icon: const Icon(PhosphorIconsRegular.trash, size: 16),
+              label: const Text('重置已信任主机指纹'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+          ),
         ];
     }
   }
@@ -954,7 +971,7 @@ class _SettingsPageState extends State<SettingsPage> {
   // ------------------------------------------------------------------ 构件
 
   Widget _sectionHeader(ThemeData theme, String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
         child: Text(
           text,
           style: theme.textTheme.labelMedium?.copyWith(
@@ -985,7 +1002,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
             child: Row(
               children: [
                 Icon(icon, size: 21, color: theme.colorScheme.onSurfaceVariant),
@@ -1061,8 +1078,10 @@ class _SettingsPageState extends State<SettingsPage> {
           tooltip: '清空 proxyip',
           icon: const Icon(PhosphorIconsRegular.trash, size: 18),
           visualDensity: VisualDensity.compact,
+          // 清空 proxyip 是破坏性操作，点击目标不能压到 34：单手点会误触
+          // 旁边的「加载文件」。44 是 Material 的最小触摸目标。
           style: IconButton.styleFrom(
-            minimumSize: const Size(34, 34),
+            minimumSize: const Size(44, 44),
             padding: EdgeInsets.zero,
           ),
         ),
@@ -1101,8 +1120,40 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {});
   }
 
+  /// 清掉已信任的主机指纹（服务器重装/换机后唯一的自救入口）。
+  ///
+  /// 这个按钮不是可选的：`known_hosts.dart` 在指纹不匹配时会把用户指到这里，
+  /// 没有它那条提示就指向空气，用户重装 VPS 之后永久连不上远程执行。
+  /// 重置本身是安全降级（重新 TOFU），所以必须二次确认。
+  Future<void> _resetKnownHost() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重置已信任主机指纹？'),
+        content: const Text('下次连接远程执行服务器时会重新记录指纹，等同首次连接。\n\n'
+            '请只在确认服务器重装或换机后才操作 —— 重置期间无法识别中间人。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('重置'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await KnownHosts.reset();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已重置：下次连接会重新记录主机指纹')),
+    );
+  }
+
   Widget _caption(String text) => Padding(
-        padding: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.only(top: 8),
         child: Text(
           text,
           style: _theme?.textTheme.labelSmall
@@ -1148,7 +1199,7 @@ class _SettingsPageState extends State<SettingsPage> {
     String? helper,
   }) =>
       Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 12),
         child: TextField(
           controller: c,
           keyboardType: TextInputType.number,
@@ -1157,9 +1208,12 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 
   Widget _text(String label, TextEditingController c,
-          {String? hint, bool obscure = false, VoidCallback? onPick, String? pickTooltip}) =>
+          {String? hint,
+          bool obscure = false,
+          VoidCallback? onPick,
+          String? pickTooltip}) =>
       Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 12),
         child: TextField(
           controller: c,
           obscureText: obscure,
@@ -1179,7 +1233,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _multiline(String label, TextEditingController c, {String? hint}) =>
       Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 12),
         child: TextField(
           controller: c,
           maxLines: 4,
@@ -1338,11 +1392,11 @@ class _GroupSheet extends StatelessWidget {
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             ...children,
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 44,
+            const SizedBox(height: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
               child: FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('完成'),

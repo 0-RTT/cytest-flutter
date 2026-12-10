@@ -100,7 +100,9 @@ void main() {
       );
       expect(tester.widget<InkWell>(picker.first).onTap, isNull);
       expect(
-        tester.widget<TextButton>(find.widgetWithText(TextButton, '清空')).onPressed,
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, '清空'))
+            .onPressed,
         isNull,
       );
     });

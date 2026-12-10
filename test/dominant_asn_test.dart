@@ -61,8 +61,20 @@ void main() {
     });
 
     test('取不到 ASN / 非法 JSON / 空 hits 都返回 null（不让命名拖垮抓取）', () {
-      expect(dominantAsn(jsonEncode({'results': {'hits': []}})), isNull);
-      expect(dominantAsn(jsonEncode({'results': {'hits': [{'host': {}}]}})), isNull);
+      expect(
+          dominantAsn(jsonEncode({
+            'results': {'hits': []}
+          })),
+          isNull);
+      expect(
+          dominantAsn(jsonEncode({
+            'results': {
+              'hits': [
+                {'host': {}}
+              ]
+            }
+          })),
+          isNull);
       expect(dominantAsn('not json'), isNull);
       expect(dominantAsn('{"results":null}'), isNull);
       expect(dominantAsn(''), isNull);

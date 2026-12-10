@@ -389,7 +389,8 @@ void main() {
       await _tapSave(tester);
 
       expect(state.settings.dialTimeout, 9, reason: '改的那个字段必须生效');
-      _expectOthersUntouched(state.settings, expected, <_FieldCase>[_allFields[4]]);
+      _expectOthersUntouched(
+          state.settings, expected, <_FieldCase>[_allFields[4]]);
 
       final disk = await _readDisk(tester);
       expect(disk.dialTimeout, 9);
@@ -413,7 +414,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(state.settings.sha1Concurrency, 33);
-      _expectOthersUntouched(state.settings, expected, <_FieldCase>[_allFields[0]]);
+      _expectOthersUntouched(
+          state.settings, expected, <_FieldCase>[_allFields[0]]);
 
       await _closeSheet(tester);
       final disk = await _readDisk(tester);
@@ -443,13 +445,19 @@ void main() {
         await _closeSheet(tester);
         await _tapSave(tester);
 
-        expect(c.read(state.settings), c.expectedNew,
-            reason: '「${c.name}」没有写进 settings',);
+        expect(
+          c.read(state.settings),
+          c.expectedNew,
+          reason: '「${c.name}」没有写进 settings',
+        );
         _expectOthersUntouched(state.settings, expected, <_FieldCase>[c]);
 
         final disk = await _readDisk(tester);
-        expect(c.read(disk), c.expectedNew,
-            reason: '「${c.name}」没有真正落盘（重启后用户就会看到「配置丢了」）',);
+        expect(
+          c.read(disk),
+          c.expectedNew,
+          reason: '「${c.name}」没有真正落盘（重启后用户就会看到「配置丢了」）',
+        );
         _expectOthersUntouched(disk, expected, <_FieldCase>[c],
             where: '落盘的 JSON');
       });
@@ -471,8 +479,11 @@ void main() {
         // 每次只推进 100ms 假时钟：远小于 600ms 去抖窗口，且**没有真实等待**。
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(state.saves, 0,
-          reason: '输入还没停顿 600ms，一次都不该落盘（去抖窗口内）',);
+      expect(
+        state.saves,
+        0,
+        reason: '输入还没停顿 600ms，一次都不该落盘（去抖窗口内）',
+      );
 
       await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
@@ -497,8 +508,11 @@ void main() {
       await _openGroup(tester, '并发');
       await tester.enterText(_fieldByLabel('指纹筛选并发'), '33');
       await _closeSheet(tester); // 关弹层 → _flushPending 立刻入队第一笔保存
-      expect(state.snapshots, isNotEmpty,
-          reason: '第一笔保存应该已经开始（否则闸门没卡住任何东西）',);
+      expect(
+        state.snapshots,
+        isNotEmpty,
+        reason: '第一笔保存应该已经开始（否则闸门没卡住任何东西）',
+      );
 
       // 第一笔还在写的时候，用户又改了另一个字段，并手动点了保存。
       await _openGroup(tester, '超时');
@@ -512,9 +526,12 @@ void main() {
 
       // 串行证据：写入序列必须是 start/end 严格交替，不能出现两次 start 相邻。
       for (var i = 0; i < state.order.length; i++) {
-        expect(state.order[i], i.isEven ? 'start' : 'end',
-            reason: '保存必须串行（两笔同时写 = 整份 JSON 覆盖写，先完成的会被吞掉）：'
-                '${state.order}',);
+        expect(
+          state.order[i],
+          i.isEven ? 'start' : 'end',
+          reason: '保存必须串行（两笔同时写 = 整份 JSON 覆盖写，先完成的会被吞掉）：'
+              '${state.order}',
+        );
       }
 
       final last = state.snapshots.last;
@@ -538,7 +555,8 @@ void main() {
       final disk = await _readDisk(tester);
       expect(disk.sha1Concurrency, 33);
       expect(disk.downloadTimeout, 22);
-      _expectOthersUntouched(disk, expected, <_FieldCase>[_allFields[0], _allFields[5]],
+      _expectOthersUntouched(
+          disk, expected, <_FieldCase>[_allFields[0], _allFields[5]],
           where: '落盘的 JSON');
     });
   });
@@ -573,13 +591,17 @@ void main() {
         tester.widget<TextField>(_fieldByLabel('VLESS 链接')).controller?.text,
         'vless://uuid@a.example:443?type=xhttp\n'
         'vless://uuid@b.example:443?type=xhttp',
-        reason: '多行字段的回填必须按行拼接，否则两条链接会粘成一条',);
+        reason: '多行字段的回填必须按行拼接，否则两条链接会粘成一条',
+      );
       await _closeSheet(tester);
 
       // ……但「同步」本身不能被当成用户编辑而触发一次落盘。
-      expect(state.saves, 0,
-          reason: '程序化回填 controller 时若没有抑制，会被自己的监听器当成用户输入，'
-              '形成 保存→notifyListeners→同步→保存 的回环',);
+      expect(
+        state.saves,
+        0,
+        reason: '程序化回填 controller 时若没有抑制，会被自己的监听器当成用户输入，'
+            '形成 保存→notifyListeners→同步→保存 的回环',
+      );
 
       // 上界断言：给足 5 秒假时间，落盘次数必须还是 0。
       for (var i = 0; i < 20; i++) {
@@ -634,17 +656,23 @@ void main() {
 
       expect(state.settings.dialTimeout, 9, reason: '关闭前应已写进内存');
       final disk = await _readDisk(tester);
-      expect(disk.dialTimeout, 9,
-          reason: '「改完直接切走」是用户报的主场景；销毁时没落盘就等于没保存',);
+      expect(
+        disk.dialTimeout,
+        9,
+        reason: '「改完直接切走」是用户报的主场景；销毁时没落盘就等于没保存',
+      );
     });
 
     testWidgets('销毁路径不得读取已 dispose 的 controller（不抛异常、不静默失败）', (tester) async {
       _tallViewport(tester);
       final state = await typeThenDispose(tester);
 
-      expect(tester.takeException(), isNull,
-          reason: 'dispose 之后的保存必须用「关闭前同步读出的快照」，'
-              '不能再去碰已销毁的 TextEditingController',);
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'dispose 之后的保存必须用「关闭前同步读出的快照」，'
+            '不能再去碰已销毁的 TextEditingController',
+      );
       expect(
         state.logs.where((l) => l.contains('保存失败')).toList(),
         isEmpty,
@@ -667,11 +695,17 @@ void main() {
       await _closeSheet(tester);
       await _tapSave(tester);
 
-      expect(find.textContaining('对不上'), findsWidgets,
-          reason: '写成功但没真正持久化，必须当场告警，而不是留到下次启动才发现',);
+      expect(
+        find.textContaining('对不上'),
+        findsWidgets,
+        reason: '写成功但没真正持久化，必须当场告警，而不是留到下次启动才发现',
+      );
       expect(find.text('设置已保存'), findsNothing, reason: '不能同时给出「已保存」的假象');
-      expect(state.logs.any((l) => l.contains('对不上')), isTrue,
-          reason: '日志里也要留痕，否则用户报「保存没反应」时无从查起',);
+      expect(
+        state.logs.any((l) => l.contains('对不上')),
+        isTrue,
+        reason: '日志里也要留痕，否则用户报「保存没反应」时无从查起',
+      );
     });
 
     testWidgets('落盘抛异常：提示 + 日志都要有（不能静默）', (tester) async {
@@ -704,10 +738,16 @@ void main() {
       await _closeSheet(tester);
       await _tapSave(tester);
 
-      expect(find.textContaining('对不上'), findsWidgets,
-          reason: '端口没写进去必须当场报出来',);
-      expect(find.textContaining('远程端口'), findsWidgets,
-          reason: '提示要指名是哪个字段丢了，否则用户/排障者只能全表重填',);
+      expect(
+        find.textContaining('对不上'),
+        findsWidgets,
+        reason: '端口没写进去必须当场报出来',
+      );
+      expect(
+        find.textContaining('远程端口'),
+        findsWidgets,
+        reason: '提示要指名是哪个字段丢了，否则用户/排障者只能全表重填',
+      );
       expect(find.text('设置已保存'), findsNothing);
     });
 
@@ -729,11 +769,17 @@ void main() {
       await _closeSheet(tester);
       await _tapSave(tester);
 
-      expect(find.textContaining('对不上'), findsNothing,
-          reason: '这是误报：磁盘上的 200 / 2 与内存一致',);
+      expect(
+        find.textContaining('对不上'),
+        findsNothing,
+        reason: '这是误报：磁盘上的 200 / 2 与内存一致',
+      );
       final disk = await _readDisk(tester);
-      expect(disk.sha1Concurrency, 33,
-          reason: '前置条件：这次保存本身必须成功（否则 findsNothing 是空转）',);
+      expect(
+        disk.sha1Concurrency,
+        33,
+        reason: '前置条件：这次保存本身必须成功（否则 findsNothing 是空转）',
+      );
       expect(disk.maxLatency, 200, reason: '用户自己填的 200 不能被迁移改掉');
       expect(disk.speedConcurrency, 2);
     });
@@ -764,26 +810,41 @@ void main() {
       await tester.enterText(_fieldByLabel('指纹筛选并发'), '33');
       await _closeSheet(tester); // 第一笔保存被拒绝
       expect(state.attempts, 1);
-      expect(state.logs.any((l) => l.contains('保存失败')), isTrue,
-          reason: '第一次失败必须可见（这条现状是对的）',);
+      expect(
+        state.logs.any((l) => l.contains('保存失败')),
+        isTrue,
+        reason: '第一次失败必须可见（这条现状是对的）',
+      );
       // 文案说「改动没丢、再点会重试」——这句话必须是真的，
       // 后面两步（再点保存 → 真的写盘成功）就是在验它不是空话。
-      expect(find.textContaining('改动没丢'), findsWidgets,
-          reason: '失败提示必须给出下一步动作，否则用户只能干等',);
+      expect(
+        find.textContaining('改动没丢'),
+        findsWidgets,
+        reason: '失败提示必须给出下一步动作，否则用户只能干等',
+      );
       // 失败后内存必须回到「磁盘上确认存活的值」：否则摘要行显示新值、
       // 磁盘还是旧值，用户看到的是「已经存上了」的假象。
-      expect(state.settings.sha1Concurrency, 45,
-          reason: '写盘失败就不能让内存领先磁盘（乐观写入要退回），'
-              '否则摘要行在骗人',);
+      expect(
+        state.settings.sha1Concurrency,
+        45,
+        reason: '写盘失败就不能让内存领先磁盘（乐观写入要退回），'
+            '否则摘要行在骗人',
+      );
 
       // 用户看到「保存失败」后，再点一次「保存」重试。
       await _tapSave(tester);
 
-      expect(state.attempts, greaterThan(1),
-          reason: '第二次点击必须真的再写一次盘，不能因为快照已推进就跳过',);
+      expect(
+        state.attempts,
+        greaterThan(1),
+        reason: '第二次点击必须真的再写一次盘，不能因为快照已推进就跳过',
+      );
       final disk = await _readDisk(tester);
-      expect(disk.sha1Concurrency, 33,
-          reason: '重试成功后磁盘必须是新值；否则用户的改动被静默丢弃',);
+      expect(
+        disk.sha1Concurrency,
+        33,
+        reason: '重试成功后磁盘必须是新值；否则用户的改动被静默丢弃',
+      );
     });
   });
 
@@ -806,10 +867,16 @@ void main() {
       await _closeSheet(tester);
       await _tapSave(tester);
 
-      expect(state.settings.speedUrl, Defaults.speedUrl,
-          reason: '空的速度地址会让三阶段下载直接报配置错误，语义是「恢复默认」',);
-      expect(state.settings.latencyUrl, Defaults.latencyUrl,
-          reason: '空地址会让每条线路报「地址非法」，语义是「恢复默认」',);
+      expect(
+        state.settings.speedUrl,
+        Defaults.speedUrl,
+        reason: '空的速度地址会让三阶段下载直接报配置错误，语义是「恢复默认」',
+      );
+      expect(
+        state.settings.latencyUrl,
+        Defaults.latencyUrl,
+        reason: '空地址会让每条线路报「地址非法」，语义是「恢复默认」',
+      );
 
       final disk = await _readDisk(tester);
       expect(disk.speedUrl, Defaults.speedUrl);
@@ -835,7 +902,8 @@ void main() {
       expect(
         tester.widget<TextField>(_fieldByLabel('仓库地址')).controller?.text,
         '0-RTT/sub',
-        reason: '用户要看到真正生效的 owner/repo',);
+        reason: '用户要看到真正生效的 owner/repo',
+      );
     });
 
     testWidgets('仓库地址没输完：自动保存静默跳过（不落盘、不弹 SnackBar）', (tester) async {
@@ -852,10 +920,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(state.saves, 0, reason: '仓库地址没输完时不该落库');
-      expect(find.textContaining('暂不自动保存'), findsOneWidget,
-          reason: '只在状态栏说一声',);
-      expect(find.textContaining('格式不对'), findsNothing,
-          reason: '自动保存阶段不该弹 SnackBar 打断输入',);
+      expect(
+        find.textContaining('暂不自动保存'),
+        findsOneWidget,
+        reason: '只在状态栏说一声',
+      );
+      expect(
+        find.textContaining('格式不对'),
+        findsNothing,
+        reason: '自动保存阶段不该弹 SnackBar 打断输入',
+      );
       expect(state.settings.githubRepo, 'acme/sub', reason: '磁盘上的旧值不能被抹掉');
 
       await _closeSheet(tester);

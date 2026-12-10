@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import '../core/bin.dart';
 import '../core/paths.dart';
 import '../core/settings.dart';
+import '../core/time_fmt.dart';
 import 'xray.dart' show terminateProcess;
 
 /// 一次本地测试的产物。
@@ -178,12 +180,11 @@ class Pipeline {
     }
   }
 
-  static String _stamp() {
-    final now = DateTime.now();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${now.year}${two(now.month)}${two(now.day)}-'
-        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
-  }
+  /// 运行目录名用的时间戳（`yyyyMMdd-HHmmss`）。
+  ///
+  /// 格式由 [stampForFile] 统一提供：`History.listRuns` 靠解析这个形状认出
+  /// 旧记录，这里自己拼一份就是「记录页突然空了」的隐患。
+  static String _stamp() => stampForFile(DateTime.now());
 
   /// 生成交给 Go 引擎的 config.json。
   ///
@@ -199,22 +200,19 @@ class Pipeline {
   /// 553 条候选全部被 `dialTunnelViaProxy` 判成「代理隧道失败」——
   /// 表面是「所有节点都挂了」，实际是测速流量被一条假隧道全吃掉了。
   /// 引擎侧的 httpProxy 能力保留（远程执行 / CLI 仍可用），但 App 不传。
+  ///
+  /// 字段集只有 [AppSettings.toEngineJson] 一处定义：本地三阶段与远程执行
+  /// （`remote.dart`）交给引擎的是**同一个 config.json**，此前两边各写一份
+  /// 字面量，加字段时只改一边就会让「服务器上跑」和「本机跑」口径漂移，
+  /// 而两边的测试各自断言、谁都不会红。
   static String _configJson(AppSettings s) =>
-      const JsonEncoder.withIndent('  ').convert({
-        'TargetSHA1Hash': s.fingerprint,
-        'MaxSha1Concurrency': s.sha1Concurrency,
-        'speedTestURL': s.speedUrl,
-        'dialTimeout': s.dialTimeout,
-        'downloadTimeout': s.downloadTimeout,
-        'maxLatencyConcurrency': s.latencyConcurrency,
-        'maxSpeedConcurrency': s.speedConcurrency,
-        'maxLatency': s.maxLatency,
-      });
+      const JsonEncoder.withIndent('  ').convert(s.toEngineJson());
 
   static Future<List<Map<String, String>>> _readCsv(File file) async {
     if (!await file.exists()) return const [];
-    final text = await file.readAsString();
-    return parseCsv(text);
+    // 大文件走后台 isolate：一次抓取 500+ 行时这份 CSV 有几百 KB，
+    // 解析是纯计算，放在主 isolate 上会顶到帧预算（结果页首帧卡顿的来源之一）。
+    return parseCsvAsync(await file.readAsString());
   }
 
   /// 读回历史记录的结果。
@@ -318,6 +316,34 @@ bool _looksLikeIpHeader(List<String> row) {
   return first == 'ip';
 }
 
+/// 超过这个字节数才值得把 CSV 解析挪到后台 isolate。
+///
+/// 依据是两边的成本量级：
+/// * [parseCsv] 是单遍字符扫描 + 每行一次 Map 分配，500 行 × 5 列 ≈ 40KB
+///   属于**微秒级**，人眼完全感知不到；
+/// * `compute` 的一次冷启动（spawn isolate + 传参 + 结果序列化回传）在 Android
+///   低端机上是**毫秒级**（实测 5~15ms），对小文件是净亏损 —— 为了省 0.1ms
+///   付 10ms，首帧反而更慢。
+///
+/// 64KB ≈ 800 行结果行，是「解析耗时开始接近 16ms 帧预算」的量级：
+/// 低于它同步跑，高于它才值得付 isolate 的钱。
+const int kCsvComputeThreshold = 64 * 1024;
+
+/// 解析 CSV，大文件自动挪到后台 isolate。
+///
+/// 返回值与 [parseCsv] **完全一致**（就是同一个函数，只是换个线程跑），
+/// 调用方不需要区分两条路径。
+///
+/// 用 `dart:isolate` 的 [Isolate.run] 而不是 Flutter 的 `compute`：`data/`
+/// 层的契约是「不 import Flutter，可被纯 Dart 单测覆盖」（docs/ARCHITECTURE §3）。
+/// `compute` 会把整条链路绑到 Flutter 绑定上，纯 Dart 环境下连编译都过不去。
+Future<List<Map<String, String>>> parseCsvAsync(String text) {
+  if (text.length < kCsvComputeThreshold) {
+    return Future<List<Map<String, String>>>.value(parseCsv(text));
+  }
+  return Isolate.run(() => parseCsv(text));
+}
+
 /// 解析 pipeline 产出的 CSV（表头：IP, Port, Latency (ms), Speed (MiB/s), Reason）。
 List<Map<String, String>> parseCsv(String text) {
   final rows = _splitCsv(text);
@@ -406,7 +432,10 @@ String toCsv(List<Map<String, String>> rows) {
 }
 
 String _csvCell(String v) {
-  if (v.contains(',') || v.contains('"') || v.contains('\n') || v.contains('\r')) {
+  if (v.contains(',') ||
+      v.contains('"') ||
+      v.contains('\n') ||
+      v.contains('\r')) {
     return '"${v.replaceAll('"', '""')}"';
   }
   return v;

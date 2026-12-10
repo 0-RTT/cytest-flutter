@@ -61,7 +61,8 @@ void main() {
       final c = _r('3.3.3.3', 443, latency: 5);
 
       final sorted = sortLinkResults([a, b, c], sort: LinkResultSort.latency);
-      expect(sorted.map((r) => r.host).toList(), ['3.3.3.3', '1.1.1.1', '2.2.2.2']);
+      expect(sorted.map((r) => r.host).toList(),
+          ['3.3.3.3', '1.1.1.1', '2.2.2.2']);
     });
   });
 

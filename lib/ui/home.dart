@@ -6,6 +6,7 @@ import 'phosphor_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../data/xray.dart' show XrayMode;
 import '../state/app_state.dart';
 import 'pages/fetch_page.dart';
 import 'pages/history_page.dart';
@@ -15,18 +16,19 @@ import 'pages/settings_page.dart';
 import 'pages/test_page.dart';
 import 'widgets/glass.dart';
 
-/// 视觉常量：冷灰底 + 白卡 + 岩板蓝（不用绿、不用紫）。
+/// 首页专用的几个视觉常量。
+///
+/// 其余颜色一律走 `colorScheme` 语义色：它们与旧的硬编码灰阶**逐值相同**
+/// （light 的 primary `#374151`、onSurface `#1F2937`、onSurfaceVariant
+/// `#6B7280`、outlineVariant `#E5E7EB`），换成语义色只是为了深色模式
+/// 不必在每个调用点写一遍 `dark ? A : B`。
 class _C {
-  static const card = Color(0xFFFFFFFF);
-  static const border = Color(0xFFE5E7EB);
-  static const ink = Color(0xFF1F2937);
-  static const sub = Color(0xFF6B7280);
-  static const accent = Color(0xFF374151);
-  static const teal = Color(0xFF2F5D50);
+  /// 卡片圆角（比 `Glass.cardRadius` 大 2，首页卡更「圆润」）。
+  static const radius = 26.0;
 
   /// 运行中指示点（系统绿）。只做「正在跑」的信号，不参与品牌配色。
   static const live = Color(0xFF34C759);
-  static const radius = 26.0;
+  static const liveDark = Color(0xFF30D158);
 }
 
 /// 主框架：首页 + 设置（底部白色导航栏）。
@@ -59,7 +61,8 @@ class _HomeShellState extends State<HomeShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const TestPage(autoStart: false)),
+          MaterialPageRoute<void>(
+              builder: (_) => const TestPage(autoStart: false)),
         );
       });
     }
@@ -82,7 +85,10 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             const _HomeTab(),
             // 没进过设置页就别建它（见 _settingsVisited 的注释）。
-            if (_settingsVisited) const SettingsPage() else const SizedBox.shrink(),
+            if (_settingsVisited)
+              const SettingsPage()
+            else
+              const SizedBox.shrink(),
           ],
         ),
         bottomNavigationBar: _BottomNav(
@@ -102,50 +108,48 @@ class _BottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final items = const [
-      (PhosphorIconsRegular.house, '首页'),
-      (PhosphorIconsRegular.gear, '设置'),
-    ];
-    final active = dark ? const Color(0xFFCBD5E1) : _C.accent;
-    final idle = dark ? const Color(0xFF9CA3AF) : _C.sub;
+    final theme = Theme.of(context);
+    // 底部导航：高度用 minHeight 而不是 height —— 定高在系统字号放大后会
+    // 把图标 + 文字静默截断（1x 下内容约 37.9，仍由 58 决定，逐像素不变）。
+    final active = theme.colorScheme.primary;
+    final idle = theme.colorScheme.onSurfaceVariant;
 
     return Container(
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF111214) : _C.card,
-        border: Border(
-          top: BorderSide(
-            color: dark ? const Color(0xFF2A2A2E) : _C.border,
-            width: 1,
-          ),
-        ),
+        color: Glass.barFill(theme),
+        border: Border(top: Glass.hairline(theme)),
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 58,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 58),
           child: Row(
             children: [
-              for (var i = 0; i < items.length; i++)
+              for (var i = 0; i < _items.length; i++)
                 Expanded(
                   child: InkWell(
                     onTap: () => onChanged(i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(items[i].$1,
-                            size: 21, color: i == index ? active : idle),
-                        const SizedBox(height: 3),
-                        Text(
-                          items[i].$2,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight:
-                                i == index ? FontWeight.w600 : FontWeight.w500,
-                            color: i == index ? active : idle,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_items[i].$1,
+                              size: 21, color: i == index ? active : idle),
+                          const SizedBox(height: 4),
+                          Text(
+                            _items[i].$2,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: i == index
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: i == index ? active : idle,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -155,9 +159,14 @@ class _BottomNav extends StatelessWidget {
       ),
     );
   }
+
+  static const _items = [
+    (PhosphorIconsRegular.house, '首页'),
+    (PhosphorIconsRegular.gear, '设置'),
+  ];
 }
 
-/// 首页：标题栏 + 主流程 2+1 + 工具双列。
+/// 首页：标题栏 + 主流程四步（获取 / 本地测试 / 远程测试 / 结果与推送）+ 工具。
 /// 诊断计数（性能排查用）。
 int homeBuilds = 0;
 
@@ -171,18 +180,35 @@ class _HomeTab extends StatelessWidget {
     // 跑测试时日志每秒几十次变化，`watch<AppState>()` 会让整个首页跟着重建
     // （实测一次 notify ≈ 80ms，CPU 就是这么吃掉的）。record 是值比较，
     // 日志变化不影响这里。
-    final (usable, rowCount, running, fetching, remoteRunning) =
-        context.select<AppState, (int, int, bool, bool, bool)>(
+    //
+    // `linkTesting` 必须一起订阅：测速跑着的时候点「获取数据」会被 fetch_page
+    // 拒掉（抓取要起单线路 Xray，会杀掉批量测速进程）。首页若对测速完全静默，
+    // 用户看到的就是「按钮点了没反应」。判据按 AppState 的约定取
+    // `linkTestRunning || xray.mode == batch`，不看 `xray.running`
+    // （那只在单线路模式下为真）。
+    final (
+      usable,
+      rowCount,
+      running,
+      fetching,
+      remoteRunning,
+      linkTesting,
+      pushing,
+      linkOk,
+    ) = context.select<AppState, (int, int, bool, bool, bool, bool, bool, int)>(
       (s) => (
         s.usableCount,
         s.rows.length,
         s.running,
         s.fetching,
         s.remoteRunning,
+        s.linkTestRunning || s.xray.mode == XrayMode.batch,
+        s.pushing,
+        s.linkOkCount,
       ),
     );
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final rows = context.read<AppState>().rows;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -197,93 +223,95 @@ class _HomeTab extends StatelessWidget {
           statusBarBrightness: dark ? Brightness.dark : Brightness.light,
         ),
         child: SafeArea(
-        top: true,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          children: [
-            // ---- 标题栏 ----
-            Row(
-              children: [
-                Text(
-                  'cytest',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.3,
-                    color: dark ? const Color(0xFFF3F4F6) : _C.ink,
-                  ),
+          top: true,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              // ---- 标题栏 ----
+              Text(
+                'cytest',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.3,
+                  color: theme.colorScheme.onSurface,
                 ),
-                const Spacer(),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // ---- 主流程 ----
-            _sectionLabel(context, '主流程'),
-            const SizedBox(height: 8),
-            // 三步都是通栏长条：同一套视觉，扫读顺序也更清楚。
-            _wideCard(
-              context,
-              icon: PhosphorIconsRegular.cloudArrowDown,
-              title: '获取数据',
-              subtitle: 'Censys 拉候选',
-              onTap: () => _push(context, const FetchPage()),
-              running: fetching,
-            ),
-            const SizedBox(height: 10),
-            _wideCard(
-              context,
-              icon: PhosphorIconsRegular.waveform,
-              title: '本地测试',
-              subtitle: '延迟 / 速度',
-              onTap: () => _push(context, const TestPage()),
-              running: running,
-            ),
-            const SizedBox(height: 10),
-            _wideCard(
-              context,
-              icon: PhosphorIconsRegular.hardDrives,
-              title: '远程测试',
-              subtitle: '服务器跑三阶段',
-              onTap: () => _push(context, const RemotePage()),
-              running: remoteRunning,
-            ),
-
-            const SizedBox(height: 20),
-
-            // ---- 工具 ----
-            _sectionLabel(context, '工具'),
-            const SizedBox(height: 8),
-            // 等高：两张卡内容行数不同（结果有长说明），不拉平会一高一矮。
-            IntrinsicHeight(
-              child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _toolCard(
-                    context,
-                    icon: PhosphorIconsRegular.chartBar,
-                    title: '结果',
-                    subtitle: rows.isEmpty ? '暂无数据' : '$usable 条可用',
-                    highlight: rows.isNotEmpty,
-                    onTap: () => _push(context, const ResultPage()),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _toolCard(
-                    context,
-                    icon: PhosphorIconsRegular.clockCounterClockwise,
-                    title: '记录',
-                    subtitle: '历史与存档',
-                    chevron: true,
-                    onTap: () => _push(context, const HistoryPage()),
-                  ),
-                ),
-              ],
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+
+              // ---- 主流程：抓取 → 本地测试 → 远程测试 → 结果与推送 ----
+              _sectionLabel(context, '主流程'),
+              const SizedBox(height: 8),
+              // 四步都是通栏长条：同一套视觉，扫读顺序也更清楚。
+              _wideCard(
+                context,
+                icon: PhosphorIconsRegular.cloudArrowDown,
+                title: '获取数据',
+                subtitle: 'Censys 拉候选',
+                onTap: () => _push(context, const FetchPage()),
+                running: fetching,
+              ),
+              const SizedBox(height: 12),
+              _wideCard(
+                context,
+                icon: PhosphorIconsRegular.waveform,
+                title: '本地测试',
+                subtitle: '延迟 / 速度',
+                onTap: () => _push(context, const TestPage()),
+                running: running,
+              ),
+              const SizedBox(height: 12),
+              _wideCard(
+                context,
+                icon: PhosphorIconsRegular.hardDrives,
+                title: '远程测试',
+                subtitle: '服务器跑三阶段',
+                onTap: () => _push(context, const RemotePage()),
+                running: remoteRunning,
+              ),
+              const SizedBox(height: 12),
+              // 第 4 步：结果 → 链路测速 → 推送 是同一条链路（勾节点在结果页，
+              // 测协议在 VLESS 页，推送在 VLESS 页底）。以前它被塞进「工具」，
+              // 用户走到第 3 步就断了，只能从子页绕回去。
+              _wideCard(
+                context,
+                icon: PhosphorIconsRegular.chartBar,
+                title: '结果与推送',
+                // 注意判据顺序：`running` 必须排在 `rowCount == 0` 前面。
+                // `runLocal` 开头会把 rows 清空，于是三阶段正在跑的时候
+                // rowCount 也是 0 —— 先判 0 就会出现「正在测试」和
+                // 「暂无数据 · 先去获取」同时成立，首页主动说错话。
+                subtitle: pushing
+                    ? '正在推送到 GitHub…'
+                    : (running
+                        ? '正在测试 · 已出 $usable 条'
+                        : (linkTesting
+                            ? '$linkOk 条已测 · 正在测速'
+                            : (rowCount == 0
+                                ? '暂无数据 · 先去获取'
+                                : (linkOk > 0
+                                    ? '$linkOk 个可用节点 · 下一步：推送'
+                                    : '$usable 条可用 · 下一步：链路测速')))),
+                onTap: () => _push(context, const ResultPage()),
+                running: linkTesting || pushing,
+              ),
+
+              const SizedBox(height: 20),
+
+              // ---- 工具 ----
+              _sectionLabel(context, '工具'),
+              const SizedBox(height: 8),
+              // 只剩一张卡，所以不再用 Row + IntrinsicHeight 拼等高双列：
+              // IntrinsicHeight 会为这一行额外算一次 intrinsic 布局（列表里最
+              // 典型的性能杀手），而单卡通栏和主流程是同一套视觉，不需要对齐。
+              _wideCard(
+                context,
+                icon: PhosphorIconsRegular.clockCounterClockwise,
+                title: '记录',
+                subtitle: '历史与存档',
+                onTap: () => _push(context, const HistoryPage()),
+              ),
+            ],
           ),
         ),
       ),
@@ -292,80 +320,70 @@ class _HomeTab extends StatelessWidget {
 
   // ---------- 组件 ----------
 
+  /// 分组小标题（「主流程」/「工具」）。
   Widget _sectionLabel(BuildContext context, String text) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      children: [
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: dark ? const Color(0xFF9CA3AF) : _C.sub,
-          ),
-        ),
-      ],
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
     );
   }
 
+  /// 首页卡：填充 + 大圆角 + 柔和投影，可整卡点击。
+  ///
+  /// 为什么不用 `GlassCard`：首页卡刻意不加 1px 描边（靠投影分层，大圆角才
+  /// 不会出现「双重轮廓」）。除此之外与 `GlassCard` 完全同构 —— 尤其是
+  /// `Material` 必须放在填充**之内**：Ink 画在最近的 `Material` 上，若
+  /// `Material` 在卡片外层，涟漪会被卡片底色整块盖住，点下去毫无反馈。
   Widget _card(BuildContext context,
       {required Widget child, VoidCallback? onTap}) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final body = Container(
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(_C.radius);
+    final body = Padding(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1C1C1E) : _C.card,
-        borderRadius: BorderRadius.circular(_C.radius),
-        // 参考稿是无边框 + 柔和投影：去掉 1px 描边，靠投影分层，
-        // 卡片边缘更干净（描边会让大圆角看起来有「双重轮廓」）。
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1F2937)
-                .withValues(alpha: dark ? 0.45 : 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-          BoxShadow(
-            color: const Color(0xFF1F2937)
-                .withValues(alpha: dark ? 0.30 : 0.03),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
       child: child,
     );
-    if (onTap == null) return body;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(_C.radius),
-        child: body,
+    return Container(
+      decoration: BoxDecoration(
+        color: Glass.fill(theme),
+        borderRadius: radius,
+        // 复用 Glass 的投影：深色下两道、浅色下一道（见 Glass.shadow）。
+        // 手写一份会与 GlassCard 漂移，多出来的那道全透明模糊也是纯开销。
+        boxShadow: Glass.shadow(theme),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: onTap == null
+            ? body
+            : GlassPressable(
+                onTap: onTap,
+                borderRadius: radius,
+                child: body,
+              ),
       ),
     );
   }
 
-  TextStyle _titleStyle(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return TextStyle(
-      fontSize: 14.5,
-      fontWeight: FontWeight.w500,
-      letterSpacing: -0.1,
-      color: dark ? const Color(0xFFF3F4F6) : _C.ink,
-    );
-  }
+  /// 卡片标题：15 / w600（三档字阶里的最高一档）。
+  TextStyle _titleStyle(BuildContext context) => TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.1,
+        color: Theme.of(context).colorScheme.onSurface,
+      );
 
-  TextStyle _subStyle(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return TextStyle(
-      fontSize: 12,
-      height: 1.32,
-      color: dark ? const Color(0xFF9CA3AF) : _C.sub,
-    );
-  }
+  /// 卡片副标题：13 / w400 / onSurfaceVariant（与正文同档）。
+  TextStyle _subStyle(BuildContext context) => TextStyle(
+        fontSize: 13,
+        height: 1.32,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      );
 
-  /// 通栏卡：图标 + 标题 / 说明 + 箭头（远程测试用）。
+  /// 通栏卡：图标 + 标题 / 说明 + （可选）运行中绿点 + 箭头。
   Widget _wideCard(
     BuildContext context, {
     required IconData icon,
@@ -374,21 +392,24 @@ class _HomeTab extends StatelessWidget {
     required VoidCallback onTap,
     bool running = false,
   }) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final tint = dark ? const Color(0xFFCBD5E1) : _C.accent;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return _card(
       context,
       onTap: onTap,
       child: Row(
         children: [
-          Icon(icon, size: 20, color: tint),
-          const SizedBox(width: 10),
+          Icon(icon, size: 20, color: theme.colorScheme.primary),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: _titleStyle(context)),
-                const SizedBox(height: 3),
+                Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _titleStyle(context)),
+                const SizedBox(height: 4),
                 Text(subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -402,65 +423,12 @@ class _HomeTab extends StatelessWidget {
               height: 7,
               margin: const EdgeInsets.only(right: 8),
               decoration: BoxDecoration(
-                color: dark ? const Color(0xFF30D158) : _C.live,
+                color: dark ? _C.liveDark : _C.live,
                 shape: BoxShape.circle,
               ),
             ),
           Icon(PhosphorIconsRegular.caretRight,
-              size: 16,
-              color: dark ? const Color(0xFF6B7280) : _C.sub),
-        ],
-      ),
-    );
-  }
-
-  /// 工具卡片：图标 + 标题 + 说明。
-  Widget _toolCard(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    bool chevron = false,
-    bool highlight = false,
-  }) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final tint = dark ? const Color(0xFFCBD5E1) : _C.accent;
-    return _card(
-      context,
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 19, color: tint),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _titleStyle(context)),
-              ),
-              if (chevron)
-                Icon(PhosphorIconsRegular.caretRight,
-                    size: 16,
-                    color: dark ? const Color(0xFF6B7280) : _C.sub),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(left: 27),
-            child: Text(subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: highlight
-                    ? _subStyle(context).copyWith(
-                        color: dark ? const Color(0xFF7FBFA8) : _C.teal,
-                        fontWeight: FontWeight.w500,
-                      )
-                    : _subStyle(context)),
-          ),
+              size: 16, color: theme.colorScheme.outline),
         ],
       ),
     );

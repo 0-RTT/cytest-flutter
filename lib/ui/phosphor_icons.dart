@@ -9,7 +9,8 @@ class PhosphorIconsRegular {
   PhosphorIconsRegular._();
 
   static const IconData archive = IconData(0xe00c, fontFamily: 'Phosphor');
-  static const IconData arrowClockwise = IconData(0xe036, fontFamily: 'Phosphor');
+  static const IconData arrowClockwise =
+      IconData(0xe036, fontFamily: 'Phosphor');
   static const IconData arrowDown = IconData(0xe03e, fontFamily: 'Phosphor');
   static const IconData caretDown = IconData(0xe136, fontFamily: 'Phosphor');
   static const IconData caretRight = IconData(0xe13a, fontFamily: 'Phosphor');
@@ -17,17 +18,21 @@ class PhosphorIconsRegular {
   static const IconData chartBar = IconData(0xe150, fontFamily: 'Phosphor');
   static const IconData checkCircle = IconData(0xe184, fontFamily: 'Phosphor');
   static const IconData checkSquare = IconData(0xe186, fontFamily: 'Phosphor');
-  static const IconData clockCounterClockwise = IconData(0xe1a0, fontFamily: 'Phosphor');
-  static const IconData cloudArrowDown = IconData(0xe1ac, fontFamily: 'Phosphor');
+  static const IconData clockCounterClockwise =
+      IconData(0xe1a0, fontFamily: 'Phosphor');
+  static const IconData cloudArrowDown =
+      IconData(0xe1ac, fontFamily: 'Phosphor');
   static const IconData cloudArrowUp = IconData(0xe1ae, fontFamily: 'Phosphor');
   static const IconData copy = IconData(0xe1ca, fontFamily: 'Phosphor');
-  static const IconData downloadSimple = IconData(0xe20c, fontFamily: 'Phosphor');
+  static const IconData downloadSimple =
+      IconData(0xe20c, fontFamily: 'Phosphor');
   static const IconData file = IconData(0xe230, fontFamily: 'Phosphor');
   static const IconData fileText = IconData(0xe23a, fontFamily: 'Phosphor');
   static const IconData flask = IconData(0xe79e, fontFamily: 'Phosphor');
   static const IconData floppyDisk = IconData(0xe248, fontFamily: 'Phosphor');
   static const IconData folderOpen = IconData(0xe256, fontFamily: 'Phosphor');
-  static const IconData folderSimpleMinus = IconData(0xe25c, fontFamily: 'Phosphor');
+  static const IconData folderSimpleMinus =
+      IconData(0xe25c, fontFamily: 'Phosphor');
   static const IconData gauge = IconData(0xe628, fontFamily: 'Phosphor');
   static const IconData gear = IconData(0xe270, fontFamily: 'Phosphor');
   static const IconData hardDrives = IconData(0xe2a0, fontFamily: 'Phosphor');
@@ -35,7 +40,8 @@ class PhosphorIconsRegular {
   static const IconData house = IconData(0xe2c2, fontFamily: 'Phosphor');
   static const IconData link = IconData(0xe2e2, fontFamily: 'Phosphor');
   static const IconData listBullets = IconData(0xe2f2, fontFamily: 'Phosphor');
-  static const IconData paperPlaneRight = IconData(0xe396, fontFamily: 'Phosphor');
+  static const IconData paperPlaneRight =
+      IconData(0xe396, fontFamily: 'Phosphor');
   static const IconData path = IconData(0xe39c, fontFamily: 'Phosphor');
   static const IconData play = IconData(0xe3d0, fontFamily: 'Phosphor');
   static const IconData pulse = IconData(0xe000, fontFamily: 'Phosphor');

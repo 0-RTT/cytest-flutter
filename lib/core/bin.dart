@@ -30,18 +30,23 @@ class Bins {
       return file.path;
     }
 
-    // 桌面 / 测试环境：与旧逻辑一致，从 assets 释放到可执行目录
-    final dir = Directory('${Directory.systemTemp.path}/cytest-bin');
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-    final file = File('${dir.path}/$name');
-    if (!await file.exists()) {
-      final data = await rootBundle.load('assets/$name');
-      await file.writeAsBytes(data.buffer.asUint8List(0, data.lengthInBytes));
-      await Process.run('chmod', ['755', file.path]);
-    }
-    return file.path;
+    // 其它桌面（Linux / macOS）：**不假装支持**。
+    //
+    // 这条分支原先从 `assets/$name` 释放二进制到临时目录，但 pubspec.yaml 的
+    // assets 段只声明了 `assets/pipeline-linux`（远程执行用的 Linux 版）——
+    // `assets/pipeline` 与 `assets/xray` 既没声明、也被 .gitignore 排除，
+    // 它们是 scripts/fetch-assets.sh 现取的构建产物。
+    // 于是这条分支必然在 `rootBundle.load` 抛 "Unable to load asset"，
+    // 而那句话指不到真正原因（看起来像打包漏了资源，实际是没准备二进制）。
+    //
+    // 也不在 pubspec 里补声明：那会让每个 Android APK 额外背 40MB 用不到的同款
+    // 二进制（Android 走 jniLibs），而且「声明了却不存在」会让 `flutter build`
+    // 直接失败 —— asset_does_not_exist 是致命错误，不是警告。
+    throw Exception(
+      '当前平台（${Platform.operatingSystem}）没有打包 $name 可执行文件。\n'
+      '桌面调试请先运行 scripts/fetch-assets.sh 准备 assets/$name；'
+      'Windows 版请把 $name.exe 放进程序目录的 bin/ 下。',
+    );
   }
 
   /// Windows：直接找 `name.exe`，**不从 assets 释放、也不 chmod**。

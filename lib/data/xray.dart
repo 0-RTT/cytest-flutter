@@ -363,8 +363,12 @@ class XrayProc implements BatchXray {
   Future<void> _selfCheck(String exePath) async {
     try {
       await checkXrayBinary(exePath, onLine: _out.add);
-    } catch (_) {
-      _note = '自检失败';
+    } catch (e) {
+      // 只写「自检失败」等于把原因丢了：真正有行动价值的信息（文件不存在 /
+      // 权限被拒 / 架构不匹配 / 端口被占）全在异常消息里。这里是唯一能同时
+      // 落进 note（UI 摘要）与环形缓冲（日志面板）的地方；异常仍原样抛出。
+      _note = '自检失败：$e';
+      _out.add('自检失败：$e');
       rethrow;
     }
   }

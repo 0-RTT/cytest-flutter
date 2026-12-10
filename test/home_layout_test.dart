@@ -36,7 +36,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('远程测试'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('工具'), findsOneWidget);
-    expect(find.text('结果'), findsOneWidget);
+    expect(find.text('结果与推送'), findsOneWidget);
     expect(find.text('记录'), findsOneWidget);
     expect(find.text('远程测试'), findsOneWidget);
 

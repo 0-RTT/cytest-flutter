@@ -37,7 +37,8 @@ void main() {
 
 Future<void> _runFetchProbe(String query, AppState state) async {
   final log = File('${Directory.systemTemp.path}/cytest_probe.txt');
-  await log.writeAsString('start ${DateTime.now().toIso8601String()}\nquery=$query\n');
+  await log.writeAsString(
+      'start ${DateTime.now().toIso8601String()}\nquery=$query\n');
 
   Future<void> trace(String stage) async {
     await log.writeAsString('$stage\n', mode: FileMode.append);
@@ -77,12 +78,14 @@ Future<void> _runFetchProbe(String query, AppState state) async {
           state.progressStage = '延迟阶段';
           state.notifyProgress();
         }
-        if (i % 8 == 0) await Future<void>.delayed(const Duration(milliseconds: 16));
+        if (i % 8 == 0)
+          await Future<void>.delayed(const Duration(milliseconds: 16));
       }
       state.flushNotifications();
       sw.stop();
       state.removeListener(count);
-      await trace('storm:done 耗时=${sw.elapsedMilliseconds}ms logs=${state.logs.length} 通知次数=$notified');
+      await trace(
+          'storm:done 耗时=${sw.elapsedMilliseconds}ms logs=${state.logs.length} 通知次数=$notified');
       return;
     }
     if (runLocal) {
@@ -91,7 +94,8 @@ Future<void> _runFetchProbe(String query, AppState state) async {
       final input = (targetsFile != null && File(targetsFile).existsSync())
           ? File(targetsFile).readAsStringSync()
           : '104.16.0.1:443\n104.16.0.2:443';
-      await trace('local:start targets=${input.split('\n').where((l) => l.trim().isNotEmpty).length}');
+      await trace(
+          'local:start targets=${input.split('\n').where((l) => l.trim().isNotEmpty).length}');
       _startFrameStats(log);
       // 诊断：静默模式丢弃所有 UI 通知，用来判断 CPU 到底花在 UI 刷新还是别处。
       if (Platform.environment['CYTEST_PROBE_SILENT'] == '1') {
@@ -103,7 +107,8 @@ Future<void> _runFetchProbe(String query, AppState state) async {
       await trace('local:mode=$mode');
       final ok = await state.runLocal(mode: mode, input: input);
       sw.stop();
-      await trace('local:done ok=$ok rows=${state.rows.length} 耗时=${sw.elapsedMilliseconds}ms');
+      await trace(
+          'local:done ok=$ok rows=${state.rows.length} 耗时=${sw.elapsedMilliseconds}ms');
       for (final row in state.rows.take(3)) {
         await trace('row ${row['IP']}:${row['Port']} '
             'latency=${row['Latency (ms)']} reason=${row['Reason']}');

@@ -6,6 +6,7 @@ import '../phosphor_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/file_pick.dart';
+import '../../core/time_fmt.dart';
 import '../../data/history.dart';
 import '../../data/link_test.dart';
 import '../../data/link_test_store.dart';
@@ -96,12 +97,14 @@ class _HistoryPageState extends State<HistoryPage> {
     try {
       final runs = await (widget.loadRuns?.call() ?? History.listRuns())
           .timeout(_loadTimeout);
-      final archives = await (widget.loadArchives?.call() ?? History.listArchives())
-          .timeout(_loadTimeout);
+      final archives =
+          await (widget.loadArchives?.call() ?? History.listArchives())
+              .timeout(_loadTimeout);
       final remote = await (widget.loadRemote?.call() ?? History.listRemote())
           .timeout(_loadTimeout);
-      final linkRuns = await (widget.loadLinkRuns?.call() ?? LinkTestStore().list())
-          .timeout(_loadTimeout);
+      final linkRuns =
+          await (widget.loadLinkRuns?.call() ?? LinkTestStore().list())
+              .timeout(_loadTimeout);
       if (!mounted) return;
       setState(() {
         _runs = runs;
@@ -178,7 +181,8 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _deleteLinkRun(LinkTestRun run) async {
-    final ok = await _confirm('删除这条链路测速记录？\n${_fmtTime(run.createdAt)}\n\n删除后不可恢复');
+    final ok =
+        await _confirm('删除这条链路测速记录？\n${_fmtTime(run.createdAt)}\n\n删除后不可恢复');
     if (!ok) return;
     await LinkTestStore().delete(run.id);
     await _reload();
@@ -228,10 +232,13 @@ class _HistoryPageState extends State<HistoryPage> {
         title: const Text('确认删除'),
         content: Text(message),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error),
             child: const Text('删除'),
           ),
         ],
@@ -313,22 +320,19 @@ class _HistoryPageState extends State<HistoryPage> {
         LinkTestMode.speed => '速度测试',
       };
 
-  static String _fmtTime(int ms) {
-    final t = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
-  }
+  static String _fmtTime(int ms) =>
+      dateTimeMinute(DateTime.fromMillisecondsSinceEpoch(ms).toLocal());
 
   /// 失败态：说清「读不出来」和下一步，而不是永远转圈。
   Widget _errorView(ThemeData theme) => Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(PhosphorIconsRegular.folderSimpleMinus,
                   size: 44, color: theme.colorScheme.outline),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Text('记录没有加载出来', style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
               Text(
@@ -337,7 +341,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _reload,
                 icon: const Icon(PhosphorIconsRegular.arrowClockwise, size: 18),
@@ -364,19 +368,28 @@ class _HistoryPageState extends State<HistoryPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
               children: [
                 Text(title, style: theme.textTheme.titleSmall),
                 const Spacer(),
-                Text('$count 条', style: theme.textTheme.labelSmall),
+                Text('$count 条',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    )),
               ],
             ),
           ),
           if (isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-              child: Text(emptyText, style: const TextStyle(fontSize: 12.5)),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Text(
+                emptyText,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             )
           else
             for (final row in rows) row,
@@ -406,10 +419,14 @@ class _HistoryPageState extends State<HistoryPage> {
             IconButton(
               tooltip: _selecting ? '取消选择' : '多选',
               onPressed: _toggleSelecting,
-              icon: Icon(_selecting ? PhosphorIconsRegular.x : PhosphorIconsRegular.checkSquare),
+              icon: Icon(_selecting
+                  ? PhosphorIconsRegular.x
+                  : PhosphorIconsRegular.checkSquare),
             ),
           if (!_selecting)
-            IconButton(onPressed: _reload, icon: const Icon(PhosphorIconsRegular.arrowClockwise)),
+            IconButton(
+                onPressed: _reload,
+                icon: const Icon(PhosphorIconsRegular.arrowClockwise)),
         ],
       ),
       // 底部 SafeArea：Scaffold 的 body 不会自动避让系统手势条 / 三键导航，
@@ -426,7 +443,8 @@ class _HistoryPageState extends State<HistoryPage> {
                     child: ListView(
                       // 底部 24 是纯视觉呼吸：系统手势条已由外层 SafeArea 避让。
                       // 选择态下再多留一点，避免最后一行被底部操作条压住。
-                      padding: EdgeInsets.fromLTRB(14, 14, 14, _selecting ? 88 : 24),
+                      padding:
+                          EdgeInsets.fromLTRB(16, 12, 16, _selecting ? 88 : 24),
                       children: [
                         _section(
                           theme: theme,
@@ -435,8 +453,7 @@ class _HistoryPageState extends State<HistoryPage> {
                           isEmpty: _runs.isEmpty,
                           emptyText: '暂无结果，先跑一次本地测试',
                           rows: [
-                            for (final r in _runs)
-                              _runTile(theme, r),
+                            for (final r in _runs) _runTile(theme, r),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -480,11 +497,13 @@ class _HistoryPageState extends State<HistoryPage> {
           ? SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Row(
                   children: [
                     TextButton(
-                      onPressed: _selected.isEmpty ? _selectAll : () => setState(() => _selected.clear()),
+                      onPressed: _selected.isEmpty
+                          ? _selectAll
+                          : () => setState(() => _selected.clear()),
                       child: Text(_selected.isEmpty ? '全选' : '取消勾选'),
                     ),
                     const Spacer(),
@@ -504,6 +523,26 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
+  /// 行尾图标按钮组。
+  ///
+  /// 必须给最小 44×44：`dense: true` 的 ListTile 会把 trailing 压到约 40×34，
+  /// 单手删记录时很容易点到隔壁的「导出」。44 是 Android / Material 的
+  /// 最小触摸目标，再小就进入误触区间。
+  Widget _actions(List<Widget> children) => ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      );
+
+  /// 行尾速度读数：等宽数字，逐行刷新时不左右跳。
+  Widget _speed(ThemeData theme, double mib) => Text(
+        mib > 0 ? '${mib.toStringAsFixed(2)} MiB/s' : '—',
+        style: TextStyle(
+          fontSize: 12,
+          color: theme.colorScheme.primary,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+
   Widget _runTile(ThemeData theme, RecordInfo r) {
     final pick = _Pick(_Kind.run, r.id);
     return ListTile(
@@ -513,30 +552,30 @@ class _HistoryPageState extends State<HistoryPage> {
       title: Text(r.at, style: const TextStyle(fontSize: 13)),
       subtitle: Text(
         '${r.usable} / ${r.total} 可用',
-        style: const TextStyle(fontSize: 11.5),
+        style: TextStyle(
+          fontSize: 12,
+          color: theme.colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
       trailing: _selecting
           ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  r.fastest > 0 ? '${r.fastest.toStringAsFixed(2)} MiB/s' : '—',
-                  style: TextStyle(fontSize: 11.5, color: theme.colorScheme.primary),
-                ),
-                IconButton(
-                  iconSize: 18,
-                  tooltip: '导出 CSV',
-                  onPressed: () => _exportCsv(r),
-                  icon: const Icon(PhosphorIconsRegular.floppyDisk),
-                ),
-                IconButton(
-                  iconSize: 18,
-                  onPressed: () => _delete(r),
-                  icon: Icon(PhosphorIconsRegular.x, color: theme.hintColor),
-                ),
-              ],
-            ),
+          : _actions([
+              _speed(theme, r.fastest),
+              IconButton(
+                iconSize: 18,
+                tooltip: '导出 CSV',
+                onPressed: () => _exportCsv(r),
+                icon: const Icon(PhosphorIconsRegular.floppyDisk),
+              ),
+              IconButton(
+                iconSize: 18,
+                tooltip: '删除',
+                onPressed: () => _delete(r),
+                icon: Icon(PhosphorIconsRegular.x,
+                    color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ]),
     );
   }
 
@@ -549,30 +588,30 @@ class _HistoryPageState extends State<HistoryPage> {
       title: Text(r.at, style: const TextStyle(fontSize: 13)),
       subtitle: Text(
         '服务器 · ${r.usable} / ${r.total} 可用',
-        style: const TextStyle(fontSize: 11.5),
+        style: TextStyle(
+          fontSize: 12,
+          color: theme.colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
       trailing: _selecting
           ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  r.fastest > 0 ? '${r.fastest.toStringAsFixed(2)} MiB/s' : '—',
-                  style: TextStyle(fontSize: 11.5, color: theme.colorScheme.primary),
-                ),
-                IconButton(
-                  iconSize: 18,
-                  tooltip: '导出 CSV',
-                  onPressed: () => _exportCsv(r, remote: true),
-                  icon: const Icon(PhosphorIconsRegular.floppyDisk),
-                ),
-                IconButton(
-                  iconSize: 18,
-                  onPressed: () => _delete(r),
-                  icon: Icon(PhosphorIconsRegular.x, color: theme.hintColor),
-                ),
-              ],
-            ),
+          : _actions([
+              _speed(theme, r.fastest),
+              IconButton(
+                iconSize: 18,
+                tooltip: '导出 CSV',
+                onPressed: () => _exportCsv(r, remote: true),
+                icon: const Icon(PhosphorIconsRegular.floppyDisk),
+              ),
+              IconButton(
+                iconSize: 18,
+                tooltip: '删除',
+                onPressed: () => _delete(r),
+                icon: Icon(PhosphorIconsRegular.x,
+                    color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ]),
     );
   }
 
@@ -613,7 +652,7 @@ class _HistoryPageState extends State<HistoryPage> {
       title: Text(a.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12.5)),
+          style: const TextStyle(fontSize: 13)),
       // 命中数从文件头里取；取不到（格式差异 / 老存档）
       // 就写「存档」，不要显示「0 命中」这种误导。
       // 新存档的文件名带 ASN（`AS13335-20261120-223012`），顺手显示出来；
@@ -624,26 +663,29 @@ class _HistoryPageState extends State<HistoryPage> {
           a.total > 0 ? '${a.total} 命中' : '存档',
           '${(a.bytes / 1024).toStringAsFixed(0)} KB',
         ].join(' · '),
-        style: const TextStyle(fontSize: 11.5),
+        style: TextStyle(
+          fontSize: 12,
+          color: theme.colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
       trailing: _selecting
           ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  iconSize: 18,
-                  tooltip: '导出 data.txt',
-                  onPressed: () => _exportDataTxt(a),
-                  icon: const Icon(PhosphorIconsRegular.floppyDisk),
-                ),
-                IconButton(
-                  iconSize: 18,
-                  onPressed: () => _delete(a),
-                  icon: Icon(PhosphorIconsRegular.x, color: theme.hintColor),
-                ),
-              ],
-            ),
+          : _actions([
+              IconButton(
+                iconSize: 18,
+                tooltip: '导出 data.txt',
+                onPressed: () => _exportDataTxt(a),
+                icon: const Icon(PhosphorIconsRegular.floppyDisk),
+              ),
+              IconButton(
+                iconSize: 18,
+                tooltip: '删除',
+                onPressed: () => _delete(a),
+                icon: Icon(PhosphorIconsRegular.x,
+                    color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ]),
     );
   }
 
@@ -654,27 +696,28 @@ class _HistoryPageState extends State<HistoryPage> {
       dense: true,
       leading: _leading(pick),
       onTap: () => _selecting ? _togglePick(pick) : _openLinkRun(run),
-      title: Text(_fmtTime(run.createdAt), style: const TextStyle(fontSize: 13)),
+      title:
+          Text(_fmtTime(run.createdAt), style: const TextStyle(fontSize: 13)),
       subtitle: Text(
         '${_modeLabel(run.mode)} · ${run.okCount}/${run.results.length} 可用',
-        style: const TextStyle(fontSize: 11.5),
+        style: TextStyle(
+          fontSize: 12,
+          color: theme.colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
       trailing: _selecting
           ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  fastest > 0 ? '${fastest.toStringAsFixed(2)} MiB/s' : '—',
-                  style: TextStyle(fontSize: 11.5, color: theme.colorScheme.primary),
-                ),
-                IconButton(
-                  iconSize: 18,
-                  onPressed: () => _deleteLinkRun(run),
-                  icon: Icon(PhosphorIconsRegular.x, color: theme.hintColor),
-                ),
-              ],
-            ),
+          : _actions([
+              _speed(theme, fastest),
+              IconButton(
+                iconSize: 18,
+                tooltip: '删除',
+                onPressed: () => _deleteLinkRun(run),
+                icon: Icon(PhosphorIconsRegular.x,
+                    color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ]),
     );
   }
 }

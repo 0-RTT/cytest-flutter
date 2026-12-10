@@ -54,8 +54,7 @@ void main() {
     await s.save();
 
     final again = await AppSettings.load();
-    expect(again.maxLatency, 200,
-        reason: '打了标记之后，200 就是用户自己的选择，绝不能被静默改回 0');
+    expect(again.maxLatency, 200, reason: '打了标记之后，200 就是用户自己的选择，绝不能被静默改回 0');
   });
 
   test('全新安装（无任何存量）→ 默认 0，首次 save 即带标记', () async {

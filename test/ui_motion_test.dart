@@ -22,8 +22,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('全 App 不使用 BackdropFilter（毛玻璃是转场卡顿的根源）',
-      (tester) async {
+  testWidgets('全 App 不使用 BackdropFilter（毛玻璃是转场卡顿的根源）', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -59,8 +58,7 @@ void main() {
         reason: '转场时长必须为 0：无 GPU 机器上一帧 30~250ms，动画只会更卡');
   });
 
-  testWidgets('子页面自带同款渐变底（避免转场透出上一页造成重影）',
-      (tester) async {
+  testWidgets('子页面自带同款渐变底（避免转场透出上一页造成重影）', (tester) async {
     await pumpApp(tester);
 
     await tester.tap(find.text('获取数据'));

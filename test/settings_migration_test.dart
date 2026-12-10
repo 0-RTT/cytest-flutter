@@ -25,10 +25,8 @@ void main() {
 
   group('Settings · maxLatency 默认值迁移', () {
     test('默认值已改为 0（不限），旧默认 200 单独留作迁移识别', () {
-      expect(Defaults.maxLatency, 0,
-          reason: '阈值不该承担「判定失败」的职责，默认必须是不限');
-      expect(Defaults.legacyMaxLatency, 200,
-          reason: '迁移要靠旧默认值识别老数据，别顺手改掉它');
+      expect(Defaults.maxLatency, 0, reason: '阈值不该承担「判定失败」的职责，默认必须是不限');
+      expect(Defaults.legacyMaxLatency, 200, reason: '迁移要靠旧默认值识别老数据，别顺手改掉它');
     });
 
     test('老数据 {"maxLatency":200} 无迁移标记 → 读出来是 0', () {
@@ -48,8 +46,7 @@ void main() {
         'maxLatency': 200,
         'latencyThresholdMigrated': true,
       });
-      expect(s.maxLatency, 200,
-          reason: '迁移只做一次；打完标记后用户填 200 就是他自己的选择');
+      expect(s.maxLatency, 200, reason: '迁移只做一次；打完标记后用户填 200 就是他自己的选择');
     });
 
     test('落盘写 latencyThresholdMigrated: true，再读回来仍是 200 不再被迁移', () {
@@ -117,15 +114,15 @@ void main() {
         'maxLatency': 200.0,
         'httpProxy': 'http://127.0.0.1:10809',
       });
-      expect(s.maxLatency, 0,
-          reason: 'double 的 200 仍是旧默认值，迁移逻辑不区分 int/double');
+      expect(s.maxLatency, 0, reason: 'double 的 200 仍是旧默认值，迁移逻辑不区分 int/double');
       expect(s.httpProxy, 'http://127.0.0.1:10809',
           reason: '不能因为一个 double 把代理也丢了');
     });
 
     // lead 指定的专项用例：double 落盘时不能走 load() 的重置分支，
     // 否则用户丢的是全部配置（vlessLinks / token / 代理），不只一个阈值。
-    test('{"maxLatency":200.0,"vlessLinks":[...]} → 200 且 vlessLinks 不丢', () async {
+    test('{"maxLatency":200.0,"vlessLinks":[...]} → 200 且 vlessLinks 不丢',
+        () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'cytest.settings.v1': '{"maxLatency":200.0,'
             '"latencyThresholdMigrated":true,'
@@ -135,8 +132,7 @@ void main() {
       });
       final s = await AppSettings.load();
       expect(s.maxLatency, 200, reason: 'double 200.0 应被 toInt() 成 200');
-      expect(s.vlessLinks, <String>['vless://x'],
-          reason: '走到重置分支的话这里会变成空列表');
+      expect(s.vlessLinks, <String>['vless://x'], reason: '走到重置分支的话这里会变成空列表');
       expect(s.githubToken, 'ghp_secret');
       expect(s.httpProxy, 'http://127.0.0.1:10809');
     });
@@ -188,11 +184,16 @@ void main() {
     });
 
     test('latencyUrl 为空白 / null / 非字符串 → 一律回落默认', () {
-      expect(AppSettings.fromJson(<String, dynamic>{'latencyUrl': '   '}).latencyUrl,
+      expect(
+          AppSettings.fromJson(<String, dynamic>{'latencyUrl': '   '})
+              .latencyUrl,
           Defaults.latencyUrl);
-      expect(AppSettings.fromJson(<String, dynamic>{'latencyUrl': null}).latencyUrl,
+      expect(
+          AppSettings.fromJson(<String, dynamic>{'latencyUrl': null})
+              .latencyUrl,
           Defaults.latencyUrl);
-      expect(AppSettings.fromJson(<String, dynamic>{'latencyUrl': 42}).latencyUrl,
+      expect(
+          AppSettings.fromJson(<String, dynamic>{'latencyUrl': 42}).latencyUrl,
           Defaults.latencyUrl);
     });
 

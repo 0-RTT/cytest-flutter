@@ -34,17 +34,18 @@ class Glass {
       _light(theme) ? const Color(0xFFFFFFFF) : const Color(0xFF1C1C1E);
 
   /// 卡片描边：实心细线，比渐变描边少一次 shader 计算。
-  static Color stroke(ThemeData theme) => _light(theme)
-      ? const Color(0xFFE5E7EB)
-      : const Color(0xFF2A2A2E);
+  static Color stroke(ThemeData theme) =>
+      _light(theme) ? const Color(0xFFE5E7EB) : const Color(0xFF2A2A2E);
 
   /// 顶栏 / 底栏：透明，让渐变底直接透出来（不做任何合成）。
   static Color barFill(ThemeData theme) =>
       _light(theme) ? const Color(0xFFFFFFFF) : const Color(0xFF141517);
 
   /// 柔和投影：幅度小、半径大，给「浮起」而不是「贴纸」的感觉。
-  /// 不用投影：白卡贴在冷灰底上，1px 浅灰边框已经能分层，
-  /// 再加模糊阴影会显得脏（设计稿就是无阴影的）。
+  ///
+  /// 浅色下第二道阴影的 alpha 是 0（设计稿就是单层淡影）：全透明的模糊
+  /// 逐像素没有任何贡献，但每张卡都要多做一次 saveLayer + 模糊 —— 软件
+  /// 光栅化下这是纯开销，所以浅色时干脆不返回它。
   static List<BoxShadow> shadow(ThemeData theme) => [
         BoxShadow(
           color: const Color(0xFF1F2937)
@@ -52,14 +53,12 @@ class Glass {
           blurRadius: 10,
           offset: const Offset(0, 2),
         ),
-        // 换成软件光栅化（无 GPU 的云主机）时，模糊半径是主要成本：
-        // 第二道阴影合并进第一道，视觉几乎无差，绘制量减半。
-        BoxShadow(
-          color: const Color(0xFF1F2937)
-              .withValues(alpha: _light(theme) ? 0.0 : 0.30),
-          blurRadius: 24,
-          offset: const Offset(0, 8),
-        ),
+        if (!_light(theme))
+          BoxShadow(
+            color: const Color(0xFF1F2937).withValues(alpha: 0.30),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
       ];
 
   /// 细分割线（顶栏底部、底栏顶部的高光线）。
@@ -186,8 +185,7 @@ class _GlassPressableState extends State<GlassPressable> {
       child: Material(
         type: MaterialType.transparency,
         borderRadius: widget.borderRadius,
-        clipBehavior:
-            widget.borderRadius != null ? Clip.antiAlias : Clip.none,
+        clipBehavior: widget.borderRadius != null ? Clip.antiAlias : Clip.none,
         child: InkWell(
           onTap: widget.onTap == null
               ? null
@@ -269,6 +267,72 @@ class GlassBar extends StatelessWidget {
   }
 }
 
+/// 统一的空状态：图标 + 一句说明 +（可选）一个主行动。
+///
+/// 为什么必须统一：各页手写空态时，有的只有一行灰字、有的带按钮，用户每进一个
+/// 页面都要重新判断「这里到底能不能做点什么」。结构固定成「图标 / 说明 / 行动」
+/// 之后，空状态本身就在回答「下一步点哪里」。
+class GlassEmptyState extends StatelessWidget {
+  const GlassEmptyState({
+    super.key,
+    required this.icon,
+    required this.message,
+    this.hint,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+
+  /// 主说明（一句话说清「这里为什么是空的」）。
+  final String message;
+
+  /// 补充说明（可选），比 [message] 弱一档。
+  final String? hint;
+
+  /// 主行动文案；与 [onAction] 同时给出才会渲染按钮。
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasAction = actionLabel != null && onAction != null;
+    return Center(
+      // 放大字号时整块要能滚，否则 2.0x 下图标 + 三行字会溢出。
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: theme.colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            if (hint != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                hint!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+            if (hasAction) ...[
+              const SizedBox(height: 20),
+              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 零动画的页面转场：点完直接显示目标页。
 ///
 /// 为什么不保留淡入/上滑：
@@ -342,36 +406,40 @@ class GlassActionButton extends StatelessWidget {
     final enabled = onPressed != null;
     final ink = light ? const Color(0xFF1F2937) : const Color(0xFFF3F4F6);
 
-    return SizedBox(
-      height: 32,
-      child: FilledButton(
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          foregroundColor: enabled ? ink : ink.withValues(alpha: 0.4),
-          disabledBackgroundColor: Colors.transparent,
-          side: BorderSide(color: Glass.stroke(theme)),
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          textStyle: theme.textTheme.labelLarge?.copyWith(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.1,
-          ),
+    // 这里**不能**给按钮定高：M3 `FilledButton` 的 `minimumSize` 是 `Size(64, 40)`，
+    // 原先的 `SizedBox(height: 32)` 会在 2.0x 系统字号下把 35.8px 的文字挤爆
+    // （溢出阈值只有 1.79x，Android 14 的字号上限之内就能复现）。
+    // 删掉定高后高度是 `max(40, 17.9 × 字号)`，再受 `GlassAppBar`
+    // （`kToolbarHeight = 56`）封顶，阈值升到约 3.13x。
+    // 注意不要改写成 `minHeight: 32`：32 小于子级自身的 40 下限，是惰性约束，
+    // 等于什么都没做，还会让人误以为 1x 下仍是 32。
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: Colors.transparent,
+        foregroundColor: enabled ? ink : ink.withValues(alpha: 0.4),
+        disabledBackgroundColor: Colors.transparent,
+        side: BorderSide(color: Glass.stroke(theme)),
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 15),
-              const SizedBox(width: 5),
-            ],
-            Text(label),
+        textStyle: theme.textTheme.labelLarge?.copyWith(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 15),
+            const SizedBox(width: 5),
           ],
-        ),
+          Text(label),
+        ],
       ),
     );
   }

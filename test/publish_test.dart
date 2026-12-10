@@ -5,8 +5,7 @@ import 'package:cytest/data/publish.dart';
 import 'package:cytest/data/vless.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _template =
-    'vless://8b1c2d3e-4f5a-4b6c-8d9e-0a1b2c3d4e5f@1.2.3.4:443'
+const _template = 'vless://8b1c2d3e-4f5a-4b6c-8d9e-0a1b2c3d4e5f@1.2.3.4:443'
     '?encryption=none&security=tls&type=ws&host=cdn.example.com'
     '&path=%2F1.2.3.4:443&fp=chrome#%E6%A8%A1%E7%89%88';
 
@@ -60,7 +59,8 @@ void main() {
             .having((e) => e.message, 'message', contains('先填入'))),
       );
       expect(
-        () => buildPublish(template: 'not-a-link', targets: const ['1.1.1.1:443']),
+        () => buildPublish(
+            template: 'not-a-link', targets: const ['1.1.1.1:443']),
         throwsA(isA<PublishException>()
             .having((e) => e.message, 'message', contains('格式不对'))),
       );

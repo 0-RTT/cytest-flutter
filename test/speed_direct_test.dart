@@ -27,15 +27,38 @@ void main() {
 
   setUpAll(() {
     pipelineSrc = File('lib/data/pipeline.dart').readAsStringSync();
-    settingsPageSrc = File('lib/ui/pages/settings_page.dart').readAsStringSync();
+    settingsPageSrc =
+        File('lib/ui/pages/settings_page.dart').readAsStringSync();
     settingsSrc = File('lib/core/settings.dart').readAsStringSync();
   });
 
-  /// 截出 `_configJson` 的函数体（文档注释在签名之前，不会被截进来）。
+  /// 截出引擎 config.json 的**字段集定义**。
+  ///
+  /// 口径已收敛到 `AppSettings.toEngineJson()`（pipeline 与 remote 共用一份，
+  /// 见 pipeline.dart:205 的注释），所以断言对象也跟着搬到 settings.dart——
+  /// 否则测的是副本，副本漂移测不出来。
+  ///
+  /// 切片边界：`toEngineJson` 的文档注释在签名**之前**（不进切片），
+  /// `toJson` 的文档注释在签名**之后**（也不进切片），所以切片里恰好只有
+  /// 那 8 个字段字面量。
   String configJsonBody() {
+    final start = settingsSrc.indexOf('Map<String, Object?> toEngineJson(');
+    expect(start, greaterThan(-1), reason: '找不到 toEngineJson，本测试已失效');
+    final end = settingsSrc.indexOf('Map<String, dynamic> toJson(', start);
+    expect(end, greaterThan(start), reason: 'toEngineJson 之后找不到 toJson');
+    return settingsSrc.substring(start, end);
+  }
+
+  /// 截出 pipeline 里 `_configJson` 的函数体，用来证明它**只做转发**。
+  ///
+  /// 为什么要单独钉这条：字段表搬到 settings.dart 之后，pipeline 这边一旦有人
+  /// 图省事把字面量再抄一份回来，就又变成两份真相——加字段时只改一边，
+  /// 「服务器上跑」和「本机跑」口径漂移，而两边的测试各自断言、谁都不会红。
+  String pipelineConfigBody() {
     final start = pipelineSrc.indexOf('static String _configJson(');
     expect(start, greaterThan(-1), reason: '找不到 _configJson，本测试已失效');
-    final end = pipelineSrc.indexOf('static Future<List<Map<String, String>>> _readCsv(');
+    final end = pipelineSrc.indexOf(
+        'static Future<List<Map<String, String>>> _readCsv(', start);
     expect(end, greaterThan(start), reason: '_configJson 之后找不到 _readCsv');
     return pipelineSrc.substring(start, end);
   }
@@ -61,6 +84,18 @@ void main() {
     ]) {
       expect(body, contains("'$key'"), reason: '缺少同名字段 $key');
     }
+  });
+
+  test('pipeline 的 _configJson 只转发 toEngineJson()，不复制字段表', () {
+    final body = pipelineConfigBody();
+    expect(body, contains('toEngineJson()'),
+        reason: '字段集必须来自 AppSettings.toEngineJson()（唯一真相）');
+    // 用带引号的写法判：文档注释里提到 speedTestURL 是允许的（不带引号），
+    // 只有真正的字段字面量 `'speedTestURL':` 才算复制字段表。
+    expect(body, isNot(contains("'speedTestURL'")),
+        reason: 'pipeline 里不该再抄一份字段表，否则与 remote/settings 三方漂移');
+    expect(body, isNot(contains("'dialTimeout'")),
+        reason: '同上：字段字面量只允许出现在 settings.toEngineJson()');
   });
 
   test('设置页不再提供「测速代理」输入项', () {
@@ -91,8 +126,7 @@ void main() {
         hits.add('${entity.path}（${codeLines.length} 行）');
       }
     }
-    expect(hits, isEmpty,
-        reason: '这些文件仍在代码中引用已停用的测速代理：${hits.join('、')}');
+    expect(hits, isEmpty, reason: '这些文件仍在代码中引用已停用的测速代理：${hits.join('、')}');
   });
 
   test('settings.dart 保留字段以兼容旧配置/备份，并注明已停用', () {
@@ -111,8 +145,7 @@ void main() {
     }
     final doc = docLines.join('\n');
     expect(doc, isNotEmpty, reason: '字段上方必须有说明，否则下一个人会把它接回 UI');
-    expect(doc, contains('已停用'),
-        reason: '字段留着却没有任何标注，下一个人必然又把 UI 接回来');
+    expect(doc, contains('已停用'), reason: '字段留着却没有任何标注，下一个人必然又把 UI 接回来');
     expect(doc, contains('直连'));
   });
 }

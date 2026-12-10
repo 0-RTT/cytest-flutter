@@ -126,6 +126,11 @@ class _PublishPageState extends State<PublishPage> {
       return;
     }
     setState(() => _busy = true);
+    // 推送态进 AppState：用户随时可能按返回，页面局部的 _busy 会随之消失，
+    // 首页与日志面板就再也看不到「正在推」。这是唯一改动远端、不可回滚的动作，
+    // 不能只在页面里活着。
+    state.setPushing(true);
+    state.pushLog('开始推送 $path${_useProxy ? '（经本机代理）' : ''}');
     int? proxyPort;
     try {
       if (_useProxy) {
@@ -143,10 +148,14 @@ class _PublishPageState extends State<PublishPage> {
         content: _content,
         proxyPort: proxyPort,
       );
+      state.pushLog('✓ 已推送 $path${_useProxy ? '（走代理）' : ''}');
+      state.markDone('推送完成 · $path');
       _toast('已推送到 $path${_useProxy ? '（走代理）' : ''}');
     } catch (e) {
+      state.pushLog('✗ 推送失败：$e');
       _toast('推送失败：$e');
     } finally {
+      state.setPushing(false);
       if (proxyPort != null) {
         try {
           await state.stopProxyLine();
@@ -198,7 +207,7 @@ class _PublishPageState extends State<PublishPage> {
               _options.blockAds,
               (v) => _setOptions(_options.copyWith(blockAds: v)),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             TextField(
               controller: _lanDns,
               onChanged: (v) =>
@@ -247,9 +256,8 @@ class _PublishPageState extends State<PublishPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nodePreview = widget.targets.take(6).join('  ');
-    final more = widget.targets.length > 6
-        ? ' … 共 ${widget.targets.length} 个'
-        : '';
+    final more =
+        widget.targets.length > 6 ? ' … 共 ${widget.targets.length} 个' : '';
 
     return Scaffold(
       appBar: const GlassAppBar(title: '推送'),
@@ -261,11 +269,11 @@ class _PublishPageState extends State<PublishPage> {
           padding: EdgeInsets.zero,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Card(
                 margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -273,9 +281,8 @@ class _PublishPageState extends State<PublishPage> {
                         children: [
                           Icon(PhosphorIconsRegular.link,
                               size: 17, color: theme.colorScheme.primary),
-                          const SizedBox(width: 6),
-                          Text('vless 模板',
-                              style: theme.textTheme.titleSmall),
+                          const SizedBox(width: 8),
+                          Text('vless 模板', style: theme.textTheme.titleSmall),
                           const Spacer(),
                           Text('${widget.targets.length} 个节点',
                               style: theme.textTheme.labelSmall),
@@ -310,13 +317,13 @@ class _PublishPageState extends State<PublishPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Card(
                 margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -332,7 +339,7 @@ class _PublishPageState extends State<PublishPage> {
                         style: const ButtonStyle(
                             visualDensity: VisualDensity.compact),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
@@ -360,8 +367,9 @@ class _PublishPageState extends State<PublishPage> {
                       Row(
                         children: [
                           Icon(PhosphorIconsRegular.fileText,
-                              size: 14, color: theme.hintColor),
-                          const SizedBox(width: 5),
+                              size: 14,
+                              color: theme.colorScheme.onSurfaceVariant),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '写入 ${_pathOf(context.watch<AppState>())}',
@@ -370,14 +378,15 @@ class _PublishPageState extends State<PublishPage> {
                               style: TextStyle(
                                 fontFamily: 'monospace',
                                 fontFamilyFallback: const ['sans-serif'],
-                                fontSize: 11.5,
-                                color: theme.hintColor,
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ),
                           TextButton(
                             onPressed: () => _toast('在「设置 → GitHub 推送」里改文件名'),
-                            child: const Text('修改', style: TextStyle(fontSize: 12)),
+                            child: const Text('修改',
+                                style: TextStyle(fontSize: 12)),
                           ),
                         ],
                       ),
@@ -409,7 +418,7 @@ class _PublishPageState extends State<PublishPage> {
                             ),
                           ),
                       ],
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       // 推送按钮独占整行：复制能力已由下方预览面板的
                       // 「复制内容」按钮提供，这里不再重复。
                       FilledButton.icon(
@@ -421,7 +430,8 @@ class _PublishPageState extends State<PublishPage> {
                                 child:
                                     CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(PhosphorIconsRegular.uploadSimple, size: 17),
+                            : const Icon(PhosphorIconsRegular.uploadSimple,
+                                size: 17),
                         label: Text(_busy ? '推送中…' : '推送 GitHub'),
                       ),
                       if (_error != null) ...[
@@ -435,11 +445,11 @@ class _PublishPageState extends State<PublishPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             SizedBox(
               height: 280,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: LogPanel(
                   key: _previewKey,
                   title: _mode == 'sub' ? 'base64 订阅预览' : 'mihomo YAML 预览',

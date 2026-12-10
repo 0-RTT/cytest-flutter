@@ -148,7 +148,10 @@ String _quote(String s) =>
 bool _truthy(String? raw) {
   if (raw == null) return false;
   final text = raw.toLowerCase();
-  return text.isEmpty || text == '1' || text == 'true' || text == 'yes' ||
+  return text.isEmpty ||
+      text == '1' ||
+      text == 'true' ||
+      text == 'yes' ||
       text == 'on';
 }
 
@@ -257,8 +260,9 @@ Map<String, Object> _parseLink(String line, int index, MihomoOptions options) {
     if (fingerprint.isNotEmpty) p['client-fingerprint'] = fingerprint;
     // WS over TLS 未指定 alpn 时默认 http/1.1：h2 会阻断 WS 的 Upgrade
     final alpn = _splitCsv(q['alpn']);
-    final effective =
-        alpn.isNotEmpty ? alpn : (network == 'ws' ? const ['http/1.1'] : const []);
+    final effective = alpn.isNotEmpty
+        ? alpn
+        : (network == 'ws' ? const ['http/1.1'] : const []);
     if (effective.isNotEmpty) p['alpn'] = effective;
     if (insecure) p['skip-cert-verify'] = true;
   }
@@ -307,8 +311,7 @@ void _applyTransport(
       p['ws-opts'] = ws;
 
     case 'grpc':
-      final service = (q['servicename'] ?? q['service-name'] ?? '')
-          .isNotEmpty
+      final service = (q['servicename'] ?? q['service-name'] ?? '').isNotEmpty
           ? (q['servicename'] ?? q['service-name'])!
           : rawPath.replaceFirst(RegExp(r'^/'), '');
       if (service.isNotEmpty) {

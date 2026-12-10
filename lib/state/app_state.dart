@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import '../core/bin.dart';
 import '../core/paths.dart';
 import '../core/settings.dart';
+import '../core/time_fmt.dart';
 import '../data/censys_json.dart';
+import '../data/censys_windows.dart' show disposeCensysWebViewEnvs;
 import '../data/history.dart';
 import '../data/link_test.dart';
 import '../data/link_test_store.dart';
@@ -59,6 +61,21 @@ class AppState extends ChangeNotifier {
   /// 提到 AppState 后，页面负责置位/复位，首页只读。
   bool fetching = false;
   bool remoteRunning = false;
+
+  /// 是否正在推送到 GitHub。
+  ///
+  /// 推送是**唯一会改动远端、且不可回滚**的动作，而它的「进行中」原来只是
+  /// `publish_page.dart` 里的局部 `_busy`：用户一按返回，页面销毁，标志没了，
+  /// 首页零反馈、日志里一行都没有。提到 AppState 后页面负责置位，首页只读。
+  bool pushing = false;
+
+  /// 页面置位推送态（幂等：同值不通知）。
+  void setPushing(bool v) {
+    if (pushing == v) return;
+    pushing = v;
+    _notify();
+  }
+
   int progressCur = 0;
   int progressTotal = 0;
   String progressStage = '';
@@ -130,7 +147,7 @@ class AppState extends ChangeNotifier {
     linkResults = run.results;
     linkStage = '历史记录';
     linkTestError = null;
-    notifyListeners();
+    _notify();
   }
 
   /// 最快速度（MiB/s）。
@@ -141,6 +158,32 @@ class AppState extends ChangeNotifier {
       if (r.hasSpeed && speed > best) best = speed;
     }
     return best;
+  }
+
+  // --- 完成信号 -------------------------------------------------------------
+
+  /// 最近一次成功完成的动作，形如 `'抓取完成 · 42 条候选'`。
+  ///
+  /// 为什么需要它：界面已经去掉全部转场与进度动画，用户点完按钮后屏幕是静止的
+  /// —— 没有动画就没有「它在动 / 它结束了」的感知，唯一还能用的信号是**文字
+  /// 变化**。而各页面自己维护一份「上次结果」既重复、又容易与真实状态脱节，
+  /// 所以统一由这里给出，页面只负责显示。
+  ///
+  /// null = 本次会话还没有任何动作成功完成过。
+  String? get lastDoneLabel => _lastDoneLabel;
+  String? _lastDoneLabel;
+
+  /// 记录一次「动作成功完成」。
+  ///
+  /// 供编排写在页面里的流程（例如推送 GitHub）复用，免得每个页面各造一套完成
+  /// 提示。内部同样走通知节流，不会额外多刷一帧。
+  void markDone(String label) => _setDone(label);
+
+  void _setDone(String label) {
+    _lastDoneLabel = label;
+    // 走已有节流：完成信号往往紧跟着最后一次日志/进度通知，
+    // 这里再直接 notifyListeners() 就是白白多触发一次全量 rebuild。
+    _notifySoon();
   }
 
   Future<void> boot() async {
@@ -157,7 +200,7 @@ class AppState extends ChangeNotifier {
       // 所以只能在读完设置之后把地址灌进去。为空串时 runner 自己回落默认值。
       _applyLinkTestUrls();
       booting = false;
-      notifyListeners();
+      _notify();
     }
     unawaited(_warmBinaries());
     unawaited(_loadProxyIps());
@@ -195,7 +238,7 @@ class AppState extends ChangeNotifier {
     proxyIpState = ok
         ? proxyIpState.recordSuccess(item.key, nowMs: now)
         : proxyIpState.recordFailure(item.key, nowMs: now);
-    notifyListeners();
+    _notify();
     try {
       final file = await _proxyIpStateFile();
       await file.writeAsString(proxyIpState.encode(), flush: true);
@@ -221,7 +264,7 @@ class AppState extends ChangeNotifier {
       final parsed = parseProxyIpCsv(await file.readAsString());
       if (parsed.isEmpty) return;
       settings.proxyIps = parsed.map((item) => item.key).toList();
-      notifyListeners();
+      _notify();
       pushLog('已从 proxyip.csv 载入 ${parsed.length} 条');
     } catch (e) {
       pushLog('读取 proxyip.csv 失败：$e');
@@ -267,14 +310,14 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       binStatus = '引擎异常：$e';
     }
-    notifyListeners();
+    _notify();
   }
 
   Future<void> saveSettings() async {
     await settings.save();
     // 保存后立刻换端点：下一轮测速就该用新地址，不必等重启。
     _applyLinkTestUrls();
-    notifyListeners();
+    _notify();
   }
 
   /// 直接在内存里改过 [settings] 之后，通知 UI 重绘。
@@ -283,7 +326,7 @@ class AppState extends ChangeNotifier {
   /// 回滚本身不落盘、也没有 `notifyListeners` 的时机；少了这一次通知，摘要行
   /// 会继续显示「已经存上」的新值，用户就被骗了。只通知、不写盘、不换端点
   /// —— 它不能替代 [saveSettings]。
-  void notifySettingsChanged() => notifyListeners();
+  void notifySettingsChanged() => _notify();
 
   /// 把设置里的「延迟/速度测试地址」灌进测速 runner。
   ///
@@ -315,13 +358,13 @@ class AppState extends ChangeNotifier {
   /// 这里把日志与进度合并成 ~10Hz / ~16Hz 的通知，帧率恢复到正常水平。
   ///
   /// `flutter test` 下不节流：测试是同步断言的，延迟通知会让用例变成时序赌博。
-  static final bool _coalesce =
-      Platform.environment['FLUTTER_TEST'] != 'true';
+  static final bool _coalesce = Platform.environment['FLUTTER_TEST'] != 'true';
 
   Timer? _notifyTimer;
 
   /// 诊断计数（性能排查用）。
   int notifyCount = 0;
+
   /// 诊断：通知派发与日志入队各自耗掉多少微秒。
   int usInNotify = 0;
   int usInPushLog = 0;
@@ -331,12 +374,32 @@ class AppState extends ChangeNotifier {
   /// 「UI 刷新太贵」与「别的什么在吃 CPU」）。正常运行时永远为假。
   bool suppressUiNotifications = false;
 
+  /// 是否已 dispose。
+  ///
+  /// 必须有这个闸门：[dispose] 里的清理是异步的（停 xray、取消测速），
+  /// 而 runner 的迟到回调仍会走 [pushLog] → [_notifySoon]。没有闸门时那一次
+  /// `notifyListeners()` 会打在已 dispose 的 ChangeNotifier 上 —— debug 下
+  /// 直接抛「A ChangeNotifier was used after being disposed」，测试里就是红的。
+  bool _disposed = false;
+
+  /// 唯一的安全通知入口：已 dispose 后一律丢弃。
+  ///
+  /// 以前 `notifyListeners()` 有 20 多处直接调用，而闸门只装在 [_notifySoon] 与
+  /// [flushNotifications] 上 —— `boot()` 里那两条 fire-and-forget
+  /// （`_warmBinaries` / `_loadProxyIps`）迟到回来时仍会打在已 dispose 的
+  /// ChangeNotifier 上，debug 下抛「used after being disposed」。统一走这里，
+  /// 闸门才算真的关上，而不是关了一半。
+  void _notify() {
+    if (_disposed) return;
+    notifyListeners();
+  }
+
   void _notifySoon([
     Duration delay = const Duration(milliseconds: 1000),
   ]) {
-    if (suppressUiNotifications) return;
+    if (_disposed || suppressUiNotifications) return;
     if (!_coalesce) {
-      notifyListeners();
+      _notify();
       return;
     }
     _notifyTimer ??= Timer(delay, () {
@@ -345,7 +408,7 @@ class AppState extends ChangeNotifier {
       _diagSw
         ..reset()
         ..start();
-      notifyListeners();
+      _notify();
       _diagSw.stop();
       usInNotify += _diagSw.elapsedMicroseconds;
     });
@@ -357,7 +420,8 @@ class AppState extends ChangeNotifier {
     if (t == null) return;
     t.cancel();
     _notifyTimer = null;
-    notifyListeners();
+    if (_disposed) return;
+    _notify();
   }
 
   /// 进度变化的通知入口（供测试探针/页面复用）。进度比日志更「值钱」，16Hz。
@@ -370,9 +434,39 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    // 先置位再清理：清理是异步的，迟到回调必须从这一刻起就被挡住。
+    _disposed = true;
     _notifyTimer?.cancel();
     _notifyTimer = null;
+    // 停掉子进程与在途请求。dispose 是同步的，只能 fire-and-forget。
+    //
+    // 不清理的后果很具体：热重启或测试 teardown 之后 xray 进程仍在，继续占着
+    // 20000 段的端口与一条到节点的连接；下一次启动 `freePort()` 探到的端口
+    // 看着空闲、实际被旧进程占着，表现就是「刚退出再进来就报 xray 未能监听」。
+    unawaited(_disposeResources());
     super.dispose();
+  }
+
+  /// [dispose] 的异步部分：取消测速、停 xray、释放 WebView2 环境。
+  ///
+  /// 全部吞异常：这些进程可能已经自行退出，清理失败不该在 dispose 路径上抛 ——
+  /// `ChangeNotifier.dispose` 抛异常会变成框架错误，而那时已经没有 UI 可提示。
+  Future<void> _disposeResources() async {
+    try {
+      await linkTestRunner.cancel();
+    } catch (_) {
+      // 测速已收尾，或取消过程中批量进程已退出
+    }
+    try {
+      await xray.stop();
+    } catch (_) {
+      // xray 未启动，或已自行退出
+    }
+    try {
+      disposeCensysWebViewEnvs();
+    } catch (_) {
+      // Windows 上没装 WebView2 运行时属正常降级路径，不该在这里炸
+    }
   }
 
   Vless? get primaryLine {
@@ -393,12 +487,12 @@ class AppState extends ChangeNotifier {
     final v = primaryLine;
     if (v == null) throw Exception('先在「线路与代理」填一条 vless 链接');
     await xray.start(v, proxy: proxy);
-    notifyListeners();
+    _notify();
   }
 
   Future<void> stopProxyLine() async {
     await xray.stop();
-    notifyListeners();
+    _notify();
   }
 
   /// 本地测试。返回是否成功。
@@ -423,7 +517,7 @@ class AppState extends ChangeNotifier {
     progressTotal = 0;
     progressStage = '准备中（$modeLabel）';
     pushLog('▶ 本地测试：$modeLabel');
-    notifyListeners();
+    _notify();
 
     try {
       final token = PipelineCancelToken();
@@ -445,6 +539,7 @@ class AppState extends ChangeNotifier {
       );
       rows = out.rows;
       lastRunDir = out.dir;
+      _setDone('本地测试完成 · ${out.usable} 条可用 / 共 ${out.total} 条');
       return true;
     } catch (e) {
       lastError = e.toString();
@@ -489,12 +584,12 @@ class AppState extends ChangeNotifier {
     // 两层判据必须一致，否则永远开不出第二轮。
     if (linkTestRunner.running && !linkTestRunner.cancelled) {
       linkTestError = '测速进行中，请先停止测速';
-      notifyListeners();
+      _notify();
       return false;
     }
     if (running) {
       linkTestError = '三阶段测试进行中，请先等待完成';
-      notifyListeners();
+      _notify();
       return false;
     }
     // 轮次令牌：这一轮从此刻起独占 linkResults / linkStage / linkTestRunning。
@@ -510,17 +605,20 @@ class AppState extends ChangeNotifier {
     linkTestError = null;
     linkResults = const [];
     linkStage = '准备中';
-    notifyListeners();
+    _notify();
 
     try {
       final run = await linkTestRunner.run(
         links,
         mode: mode,
         onProgress: (results, stage) {
-          if (!_isCurrentLinkRun(token)) return; // 陈旧轮次不许再刷 UI
+          // 陈旧轮次不许再刷 UI；已 dispose 的更不许 —— dispose 里会
+          // `runner.cancel()`，取消收尾时这一路回调仍会到，打在已销毁的
+          // ChangeNotifier 上就是「used after being disposed」。
+          if (_disposed || !_isCurrentLinkRun(token)) return;
           linkResults = results;
           linkStage = stage;
-          notifyListeners();
+          _notify();
         },
       );
       // 陈旧轮次到这里说明已被新一轮接管：**一个字段都不许再碰**，
@@ -528,6 +626,9 @@ class AppState extends ChangeNotifier {
       if (!_isCurrentLinkRun(token)) return true;
       linkResults = run.results;
       linkStage = linkTestRunner.cancelled ? '已取消' : '完成';
+      _setDone(linkTestRunner.cancelled
+          ? '链路测速已取消 · 已测 ${run.results.length} 条'
+          : '链路测速完成 · ${run.results.where((r) => r.ok).length} 条可用');
       // 有失败就把 Xray 侧的最后几行原始输出带进日志：
       // 链路失败时 Dart 只能看到「TLS 握手失败 / 连接被重置」，
       // 真正原因（比如 splithttp: bad status code 403）只在 Xray stderr 里。
@@ -561,9 +662,10 @@ class AppState extends ChangeNotifier {
     } finally {
       // 只有**当前**轮次才有资格把「没在跑」写回去；否则会把正在跑的新一轮
       // 标成空闲，UI 立刻放出「开始测试」按钮，用户点下去又是一次冲突。
-      if (_isCurrentLinkRun(token)) {
+      // 已 dispose 时同样不许通知（见 [_disposed]）。
+      if (_isCurrentLinkRun(token) && !_disposed) {
         linkTestRunning = false;
-        notifyListeners();
+        _notify();
       }
     }
   }
@@ -588,8 +690,10 @@ class AppState extends ChangeNotifier {
     if (!_isCurrentLinkRun(token)) return;
     // 什么都没在跑时 runner.cancel() 直接 return：此时不该凭空显示「已取消」。
     if (!wasRunning) return;
+    // dispose 里也会走 runner.cancel()，那一次不该再通知。
+    if (_disposed) return;
     linkStage = '已取消';
-    notifyListeners();
+    _notify();
   }
 
   List<(String, String)> get usableTargets {
@@ -630,7 +734,7 @@ class AppState extends ChangeNotifier {
     final loaded = await Pipeline.readRunResult(id);
     if (loaded.isEmpty) throw Exception('该记录没有结果');
     rows = loaded;
-    notifyListeners();
+    _notify();
   }
 
   /// 远程执行结果落盘，口径与本地 runs 一致（input.txt + result.csv），
@@ -642,35 +746,35 @@ class AppState extends ChangeNotifier {
     required List<Map<String, String>> rows,
   }) async {
     final root = await Paths.remote();
-    final now = DateTime.now();
-    String two(int v) => v.toString().padLeft(2, '0');
-    final stamp = '${now.year}${two(now.month)}${two(now.day)}-'
-        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
     final asn = dominantAsn(input) ?? 'unknown';
+    final stamp = stampForFile(DateTime.now());
     final dir = Directory('${root.path}/$asn-$stamp-remote');
     await dir.create(recursive: true);
     await File('${dir.path}/input.txt').writeAsString(input, flush: true);
-    await File('${dir.path}/result.csv').writeAsString(toCsv(rows), flush: true);
+    await File('${dir.path}/result.csv')
+        .writeAsString(toCsv(rows), flush: true);
+    final usable = rows.where((r) => (r['Reason'] ?? '').isEmpty).length;
+    _setDone('远程测试完成 · $usable 条可用 / 共 ${rows.length} 条');
     return dir;
   }
 
   /// 载入一条远程结果到 [rows]（结果页直接可看）。
   Future<void> loadRemoteRun(String id) async {
     final text = await History.readCsv(id, remote: true);
-    rows = parseCsv(text);
-    notifyListeners();
+    rows = await parseCsvAsync(text);
+    _notify();
   }
 
   void setFetching(bool v) {
     if (fetching == v) return;
     fetching = v;
-    notifyListeners();
+    _notify();
   }
 
   void setRemoteRunning(bool v) {
     if (remoteRunning == v) return;
     remoteRunning = v;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> saveArchive(String body) async {
@@ -680,6 +784,7 @@ class AppState extends ChangeNotifier {
       // 不用去翻应用私有目录。
       final name = path.split(Platform.pathSeparator).last;
       pushLog('存档：$name');
+      _setDone('抓取完成 · 已存档 $name');
     } catch (e) {
       // 存档失败不影响主流程，但要留下原因
       pushLog('存档失败：$e');

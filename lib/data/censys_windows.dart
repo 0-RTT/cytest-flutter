@@ -38,15 +38,70 @@ const List<String> _challengeMarks = <String>[
 const String _textExpr = "var p=document.querySelector('pre');"
     "var t=p?p.textContent:(document.body?document.body.textContent:'');";
 
-String get _headJs => "(function(){try{$_textExpr return t.slice(0,4096)}catch(e){return ''}})()";
-String get _lengthJs => "(function(){try{$_textExpr return t.length}catch(e){return -1}})()";
+/// 允许导航到的域（与 Android 侧 `MainActivity` 的白名单同一份口径）。
+///
+/// 为什么必须拦：这个 WebView 抓回来的正文会被当成 Censys JSON 解析，里面的
+/// `host:port` 随后由引擎**真实拨号探测**。页面若能被导航到任意站点，
+/// 一个被投毒/劫持的响应就能把任意地址塞进候选池（SSRF 的变体）。
+///
+/// 后缀匹配的写法保证「只放行该域及其子域」：
+/// `platform.censys.io` 命中，而 `censys.io.evil.com` 不命中。
+const List<String> _allowedHosts = <String>[
+  'censys.io',
+  'accounts.google.com',
+  'github.com',
+  'login.microsoftonline.com',
+];
+
+/// 该 host 是否在白名单内（含子域）。
+bool _isAllowedHost(String host) {
+  final h = host.toLowerCase();
+  for (final allowed in _allowedHosts) {
+    if (h == allowed || h.endsWith('.$allowed')) return true;
+  }
+  return false;
+}
+
+String get _headJs =>
+    "(function(){try{$_textExpr return t.slice(0,4096)}catch(e){return ''}})()";
+String get _lengthJs =>
+    "(function(){try{$_textExpr return t.length}catch(e){return -1}})()";
 String _sliceJs(int from, int to) =>
     "(function(){try{$_textExpr return t.slice($from,$to)}catch(e){return ''}})()";
 
 /// 环境缓存：key 为代理端口（0 = 直连）。
 final Map<int, WebViewEnvironment> _envs = <int, WebViewEnvironment>{};
 
-Future<WebViewEnvironment> _environment(int proxyPort, {String? proxyServer}) async {
+/// 释放全部 WebView2 环境缓存。
+///
+/// [_envs] 是**进程级**的：按代理端口缓存，端口来自 xray 的 `freePort()`
+/// （20000 起）。一轮抓取通常只用 1~2 个端口，正常不会增长；但「换出口就新建
+/// 一个环境」这条设计在长跑（反复换线路）下会累积 —— 每个环境都带着一套
+/// WebView2 进程和一个 userDataFolder（几十 MB），长跑会把内存和磁盘都吃掉。
+///
+/// 只在进程收尾（`AppState.dispose`）与测试 teardown 时调用：
+/// 中途清空会让下一次抓取重新付 WebView2 冷启动的钱。
+void disposeCensysWebViewEnvs() {
+  final envs = _envs.values.toList(growable: false);
+  _envs.clear();
+  for (final env in envs) {
+    // dispose() 是异步的：这里不能 await（调用方 AppState.dispose 是同步的），
+    // 也不能让它抛 —— 环境可能在初始化失败时抛，而清理路径往外冒异常只会变成
+    // 框架错误，那时已经没有 UI 可以提示。
+    unawaited(_disposeEnvQuietly(env));
+  }
+}
+
+Future<void> _disposeEnvQuietly(WebViewEnvironment env) async {
+  try {
+    await env.dispose();
+  } catch (_) {
+    // 已经关掉 / 从未成功初始化：清理失败无需上报
+  }
+}
+
+Future<WebViewEnvironment> _environment(int proxyPort,
+    {String? proxyServer}) async {
   final cached = _envs[proxyPort];
   if (cached != null) return cached;
 
@@ -91,7 +146,8 @@ Future<String> fetchCensysSearchWindows({
   String? proxyServer,
 }) async {
   final port = proxyPort ?? 0;
-  final url = 'https://platform.censys.io/api/search?q=${Uri.encodeComponent(query)}';
+  final url =
+      'https://platform.censys.io/api/search?q=${Uri.encodeComponent(query)}';
 
   trace?.call('env:start port=$port');
   final WebViewEnvironment env;
@@ -113,8 +169,19 @@ Future<String> fetchCensysSearchWindows({
       javaScriptEnabled: true,
       domStorageEnabled: true,
       transparentBackground: true,
-      useShouldOverrideUrlLoading: false,
+      // 打开导航拦截：白名单判定在下面的 shouldOverrideUrlLoading 里。
+      // 置 false 时那个回调根本不会触发，等于白写。
+      useShouldOverrideUrlLoading: true,
     ),
+    shouldOverrideUrlLoading: (controller, navigationAction) async {
+      final target = navigationAction.request.url;
+      // 没有 URL 的导航（初始 about:blank 之类）放行：拦掉只会让页面停在空白，
+      // 表现为「抓取超时」而不是「被拦截」，反而更难排查。
+      if (target == null) return NavigationActionPolicy.ALLOW;
+      if (_isAllowedHost(target.host)) return NavigationActionPolicy.ALLOW;
+      trace?.call('block:$target');
+      return NavigationActionPolicy.CANCEL;
+    },
   );
 
   try {
@@ -157,7 +224,8 @@ Future<String> fetchCensysSearchWindows({
             : head;
         if (_looksChallenged(head)) sawChallenge = true;
 
-        final cookies = await CookieManager.instance().getCookies(url: WebUri(url));
+        final cookies =
+            await CookieManager.instance().getCookies(url: WebUri(url));
         final clearance = cookies.any((c) => c.name.contains('_fs_ch_st_'));
         if (clearance) {
           sawChallenge = true;

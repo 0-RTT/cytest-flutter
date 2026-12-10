@@ -16,14 +16,16 @@ class CytestApp extends StatelessWidget {
 
   static ThemeData _theme(Brightness b) {
     final light = b == Brightness.light;
-    final scheme = ColorScheme.fromSeed(seedColor: _seed, brightness: b)
-        .copyWith(
-          primary: light ? const Color(0xFF374151) : const Color(0xFFCBD5E1),
-          onSurface: light ? const Color(0xFF1F2937) : const Color(0xFFF3F4F6),
-          onSurfaceVariant: const Color(0xFF6B7280),
-          outlineVariant:
-              light ? const Color(0xFFE5E7EB) : const Color(0xFF2A2A2E),
-        );
+    final scheme =
+        ColorScheme.fromSeed(seedColor: _seed, brightness: b).copyWith(
+      primary: light ? const Color(0xFF374151) : const Color(0xFFCBD5E1),
+      onSurface: light ? const Color(0xFF1F2937) : const Color(0xFFF3F4F6),
+      // 次要文字必须分深浅两档：深色卡是 `#1C1C1E`，沿用 `#6B7280` 只有
+      // 3.4:1（AA 小字要 4.5:1），19 处副标题/单位会一起发灰看不清。
+      onSurfaceVariant:
+          light ? const Color(0xFF6B7280) : const Color(0xFF9CA3AF),
+      outlineVariant: light ? const Color(0xFFE5E7EB) : const Color(0xFF2A2A2E),
+    );
     return ThemeData(
       colorScheme: scheme,
       // 全局字体：MiSans（思源/系统黑体偏方正，MiSans 更几何、字重过渡更干净）。
@@ -79,11 +81,13 @@ class CytestApp extends StatelessWidget {
         isDense: true,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: light ? const Color(0xFFDDE1E6) : const Color(0xFF3A3A3E)),
+          borderSide: BorderSide(
+              color: light ? const Color(0xFFDDE1E6) : const Color(0xFF3A3A3E)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: light ? const Color(0xFFDDE1E6) : const Color(0xFF3A3A3E)),
+          borderSide: BorderSide(
+              color: light ? const Color(0xFFDDE1E6) : const Color(0xFF3A3A3E)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),

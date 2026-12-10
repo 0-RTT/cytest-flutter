@@ -228,8 +228,7 @@ void main() {
 
       expect(state.settings.sha1Concurrency, 33);
       final disk = await tester.runAsync(() => AppSettings.load());
-      expect(disk!.sha1Concurrency, 33,
-          reason: '「配置了不会自动保存」——改完直接切走也必须落盘');
+      expect(disk!.sha1Concurrency, 33, reason: '「配置了不会自动保存」——改完直接切走也必须落盘');
     });
 
     testWidgets('连续改两个字段：两次自动保存串行，谁都不丢', (tester) async {
@@ -251,8 +250,7 @@ void main() {
       final disk = await tester.runAsync(() => AppSettings.load());
       expect(disk!.sha1Concurrency, 33);
       expect(disk.downloadTimeout, 22);
-      expect(disk.latencyUrl, Defaults.latencyUrl,
-          reason: '没碰过的字段不能被顺手改掉');
+      expect(disk.latencyUrl, Defaults.latencyUrl, reason: '没碰过的字段不能被顺手改掉');
     });
   });
 
@@ -268,8 +266,7 @@ void main() {
       await _closeSheet(tester);
       await _tapSave(tester);
 
-      expect(find.textContaining('保存失败'), findsWidgets,
-          reason: '用户必须知道这次没存上');
+      expect(find.textContaining('保存失败'), findsWidgets, reason: '用户必须知道这次没存上');
       expect(
         state.logs.any((l) => l.contains('保存失败')),
         isTrue,

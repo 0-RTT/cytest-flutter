@@ -180,9 +180,11 @@ class _RemotePageState extends State<RemotePage> {
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-            child: SizedBox(
-              height: 46,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            // 用 minHeight 不用 height：定高在系统字号放大后会把按钮文字
+            // 静默截断（1x 下 46 仍由约束决定，逐像素不变）。
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 46),
               child: FilledButton.icon(
                 onPressed: _running ? null : _run,
                 icon: const Icon(PhosphorIconsRegular.cloudArrowUp, size: 18),
@@ -200,16 +202,16 @@ class _RemotePageState extends State<RemotePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Card(
                 margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('服务器', style: theme.textTheme.titleSmall),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       Text(
                         s.remoteHost.isEmpty
                             ? '未配置，请到「设置 → 远程执行」填写'
@@ -220,11 +222,10 @@ class _RemotePageState extends State<RemotePage> {
                               : theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
-                          Text('访问方式',
-                              style: theme.textTheme.labelMedium),
+                          Text('访问方式', style: theme.textTheme.labelMedium),
                           const Spacer(),
                           SegmentedButton<bool>(
                             segments: const [
@@ -248,7 +249,7 @@ class _RemotePageState extends State<RemotePage> {
                       ),
                       if (s.remoteUseProxy)
                         Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 8),
                           child: Text(
                             '经本机 Xray 的 SOCKS 入站连服务器；未启动会自动拉起线路',
                             style: theme.textTheme.labelSmall?.copyWith(
@@ -263,11 +264,11 @@ class _RemotePageState extends State<RemotePage> {
             ),
             const SizedBox(height: 12),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Card(
                 margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -277,11 +278,14 @@ class _RemotePageState extends State<RemotePage> {
                           const Spacer(),
                           TextButton.icon(
                             onPressed: _running ? null : _pickData,
-                            icon: const Icon(PhosphorIconsRegular.listBullets, size: 16),
-                            label: const Text('从记录选择', style: TextStyle(fontSize: 12)),
+                            icon: const Icon(PhosphorIconsRegular.listBullets,
+                                size: 16),
+                            label: const Text('从记录选择',
+                                style: TextStyle(fontSize: 12)),
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
                             ),
                           ),
                         ],
@@ -290,17 +294,20 @@ class _RemotePageState extends State<RemotePage> {
                       // 只读摘要：数据只能来自记录，没有手输入口。
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 12),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: _dataContent.isEmpty
                                 ? theme.colorScheme.outlineVariant
-                                : theme.colorScheme.primary.withValues(alpha: 0.5),
+                                : theme.colorScheme.primary
+                                    .withValues(alpha: 0.5),
                           ),
                           color: _dataContent.isEmpty
                               ? null
-                              : theme.colorScheme.primary.withValues(alpha: 0.06),
+                              : theme.colorScheme.primary
+                                  .withValues(alpha: 0.06),
                         ),
                         child: Row(
                           children: [
@@ -343,10 +350,10 @@ class _RemotePageState extends State<RemotePage> {
               ),
             ),
             const SizedBox(height: 12),
-            // 输出模块：Expanded 独占剩余空间；bottom=14 包底，圆角完整露出。
+            // 输出模块：Expanded 独占剩余空间；bottom=16 包底，圆角完整露出。
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -377,7 +384,6 @@ class _RemotePageState extends State<RemotePage> {
       ),
     );
   }
-
 }
 
 /// 选中的数据（原始文本 + 展示用来源标签）。
@@ -410,7 +416,8 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
       // 与记录页同一口径：读盘必须有上限，否则弹层一直转圈。
       final archives =
           await History.listArchives().timeout(const Duration(seconds: 10));
-      final runs = await History.listRuns().timeout(const Duration(seconds: 10));
+      final runs =
+          await History.listRuns().timeout(const Duration(seconds: 10));
       return (archives, runs);
     } on TimeoutException {
       throw Exception('读取记录超时（10s），存储目录没有响应');
@@ -479,7 +486,8 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
               body = Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text('还没有可用的记录：先去「获取数据」抓一次，'
+                  child: Text(
+                      '还没有可用的记录：先去「获取数据」抓一次，'
                       '或跑一次本地测试',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodySmall),
@@ -487,7 +495,7 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
               );
             } else {
               body = ListView(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 children: [
                   _header(theme, 'Censys 存档（${archives.length}）'),
                   if (archives.isEmpty)
@@ -524,7 +532,7 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
   }
 
   Widget _header(ThemeData theme, String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Text(
           text,
           style: theme.textTheme.labelMedium
@@ -533,7 +541,7 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
       );
 
   Widget _empty(ThemeData theme, String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Text(text,
             style: theme.textTheme.labelSmall
                 ?.copyWith(color: theme.colorScheme.outline)),
@@ -549,11 +557,21 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
       enabled: _loadingId == null,
       leading: busy
           ? const SizedBox(
-              width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-          : Icon(info.isArchive ? PhosphorIconsRegular.archive : PhosphorIconsRegular.flask,
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(
+              info.isArchive
+                  ? PhosphorIconsRegular.archive
+                  : PhosphorIconsRegular.flask,
               size: 18),
       title: Text(info.label, style: const TextStyle(fontSize: 13)),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5)),
+      subtitle: Text(subtitle,
+          style: TextStyle(
+            fontSize: 12,
+            color: theme.colorScheme.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          )),
       onTap: () => _choose(info),
     );
   }

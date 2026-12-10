@@ -32,8 +32,7 @@ void main() {
     expect(appBar.top, 0, reason: 'AppBar 从屏幕顶部开始画，状态栏区域由它自己填充');
 
     final title = tester.getRect(find.text('获取数据'));
-    expect(title.top, greaterThanOrEqualTo(24),
-        reason: '标题不能压在状态栏区域内');
+    expect(title.top, greaterThanOrEqualTo(24), reason: '标题不能压在状态栏区域内');
 
     // 关键：正文必须整块落在标题栏下方。旧写法里 Scaffold 只按 56 预留，
     // 而 AppBar 实际有 80 高 —— 正文会被顶上去 24px，压在标题栏底下，
@@ -73,7 +72,8 @@ void main() {
     final block = src.substring(start, end);
     expect(block.contains('return Container('), isFalse,
         reason: 'GlassAppBar 必须直接把 AppBar 交给 Scaffold，外层不能再包容器');
-    expect(block.contains('shape: Border(bottom: Glass.hairline(theme))'), isTrue,
+    expect(
+        block.contains('shape: Border(bottom: Glass.hairline(theme))'), isTrue,
         reason: '底线要用 AppBar 的 shape 画，它参与 AppBar 自身布局');
   });
 }

@@ -33,10 +33,8 @@ void main() {
     expect((ws['headers'] as Map)['Host'], 'xn--e1a.eu.org',
         reason: 'HTTP Host 头只允许 ASCII');
 
-    final vnext =
-        ((outbound['settings'] as Map)['vnext'] as List).first as Map;
-    expect(vnext['address'], 'xn--e1a.eu.org',
-        reason: '出站地址里的域名也要归一');
+    final vnext = ((outbound['settings'] as Map)['vnext'] as List).first as Map;
+    expect(vnext['address'], 'xn--e1a.eu.org', reason: '出站地址里的域名也要归一');
   });
 
   test('mihomo：servername 与 ws Host 同样是 punycode', () {
@@ -75,8 +73,7 @@ void main() {
     expect((stream['tlsSettings'] as Map)['serverName'], 'example.com');
     expect(((stream['wsSettings'] as Map)['headers'] as Map)['Host'],
         'example.com');
-    final vnext =
-        ((outbound['settings'] as Map)['vnext'] as List).first as Map;
+    final vnext = ((outbound['settings'] as Map)['vnext'] as List).first as Map;
     expect(vnext['address'], '104.16.1.1');
   });
 }

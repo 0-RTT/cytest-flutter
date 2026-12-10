@@ -99,7 +99,8 @@ class GitHub {
 
     final endpoint =
         Uri.parse('https://api.github.com/repos/$slug/contents/$target');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
     if (proxyPort != null) {
       client.findProxy = (_) => 'PROXY 127.0.0.1:$proxyPort';
     }

@@ -93,7 +93,8 @@ int? _asnOf(Object? node, [int depth = 0]) {
 int? _asInt(Object? v) {
   if (v is int) return v;
   if (v is num) return v.toInt();
-  if (v is String) return int.tryParse(v.trim().replaceAll('AS', '').replaceAll('as', ''));
+  if (v is String)
+    return int.tryParse(v.trim().replaceAll('AS', '').replaceAll('as', ''));
   return null;
 }
 
@@ -114,7 +115,8 @@ String normalizeCql(String raw) {
   if (q.startsWith('http://') || q.startsWith('https://')) {
     final uri = Uri.tryParse(q);
     final fromQuery = uri?.queryParameters['q'];
-    if (fromQuery != null && fromQuery.trim().isNotEmpty) return fromQuery.trim();
+    if (fromQuery != null && fromQuery.trim().isNotEmpty)
+      return fromQuery.trim();
     return q;
   }
 

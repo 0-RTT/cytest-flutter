@@ -350,19 +350,16 @@ class _FetchPageState extends State<FetchPage> {
     return Scaffold(
       appBar: GlassAppBar(
         title: '获取数据',
+        // 这里**不放**「复制 API 链接」：它是抓取失败后的补救手段，错误卡里
+        // 已经有一个（行为完全相同）。常驻在顶栏会出现「失败时同屏两个一模
+        // 一样按钮」，而且 actions 宽约 314px，2.0x 字号下会把标题挤成省略号。
+        // 删掉后 actions 只剩「获取」，约 100px。
         actions: [
-          TextButton(
-            onPressed: _fetching ? null : _copyApiUrl,
-            child: const Text('复制 API 链接'),
-          ),
-          const SizedBox(width: 4),
           Padding(
-            padding: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.only(right: 12),
             child: GlassActionButton(
               label: _fetching ? '获取中…' : '获取',
-              icon: _fetching
-                  ? null
-                  : PhosphorIconsRegular.cloudArrowDown,
+              icon: _fetching ? null : PhosphorIconsRegular.cloudArrowDown,
               onPressed: _fetching ? null : _fetch,
             ),
           ),
@@ -374,26 +371,26 @@ class _FetchPageState extends State<FetchPage> {
       body: SafeArea(
         top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Row(
               children: [
                 _stat(theme, '命中总数', _hits > 0 ? '$_hits' : '—'),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 _stat(
                   theme,
                   '响应大小',
                   _bytes > 0 ? '${(_bytes / 1024).toStringAsFixed(0)} KB' : '—',
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 _stat(theme, '耗时', _costMs > 0 ? '$_costMs ms' : '—'),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Card(
               margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -413,11 +410,11 @@ class _FetchPageState extends State<FetchPage> {
                         isDense: true,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Text('访问方式', style: theme.textTheme.labelLarge),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: SegmentedButton<bool>(
                             segments: const [
@@ -435,7 +432,7 @@ class _FetchPageState extends State<FetchPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         TextButton(
@@ -460,7 +457,7 @@ class _FetchPageState extends State<FetchPage> {
             Card(
               margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -526,7 +523,7 @@ class _FetchPageState extends State<FetchPage> {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -541,6 +538,7 @@ class _FetchPageState extends State<FetchPage> {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -559,7 +557,7 @@ class _FetchPageState extends State<FetchPage> {
             else ...[
               ..._previewTargets.asMap().entries.map(
                     (e) => Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
+                      padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
                         '${e.key + 1}. ${e.value}',
                         style: const TextStyle(
@@ -570,7 +568,7 @@ class _FetchPageState extends State<FetchPage> {
                       ),
                     ),
                   ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 4),
               Text(
                 '共 $totalLabel 条候选，这里只列前 ${_previewTargets.length} 条',
                 style: theme.textTheme.labelSmall?.copyWith(
@@ -596,13 +594,25 @@ class _FetchPageState extends State<FetchPage> {
         child: Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: theme.textTheme.labelSmall),
-                const SizedBox(height: 2),
-                Text(value, style: theme.textTheme.titleMedium),
+                Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    )),
+                const SizedBox(height: 4),
+                // 数值一律等宽数字：三张卡并排、读数每次刷新都会变，
+                // 比例数字会让「12」→「8」这种变化带着整行左右跳。
+                Text(value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    )),
               ],
             ),
           ),

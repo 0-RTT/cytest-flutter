@@ -8,6 +8,14 @@ class Paths {
 
   static Directory? _root;
 
+  /// 清掉根目录缓存（**仅供测试**）。
+  ///
+  /// [_root] 是 static 缓存：一旦某条用例把它指向临时目录，之后所有用例都会
+  /// 继续用那个目录 —— 表现为「单独跑绿、全量跑红」的随机失败，而且顺序一变
+  /// 就换一条用例红，极难定位。
+  /// 生产代码不需要调用：应用生命周期内根目录不会变。
+  static void resetForTest() => _root = null;
+
   static Future<Directory> root() async {
     if (_root != null) return _root!;
     final base = await getApplicationSupportDirectory();

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../core/paths.dart';
 import '../core/settings.dart';
+import '../core/time_fmt.dart';
 import 'censys_json.dart';
 import 'pipeline.dart';
 
@@ -14,7 +15,6 @@ class RecordInfo {
   final double fastest;
   final int bytes;
   final bool isArchive;
-
 
   const RecordInfo({
     required this.id,
@@ -56,84 +56,104 @@ class RecordInfo {
 class History {
   History._();
 
-  static Future<List<RecordInfo>> listRuns() async {
-    final dir = await Paths.runs();
+  static Future<List<RecordInfo>> listRuns() async =>
+      _scanRunDir(await Paths.runs());
+
+  /// 远程执行结果列表（结构与 [listRuns] 一致，目录不同）。
+  static Future<List<RecordInfo>> listRemote() async =>
+      _scanRunDir(await Paths.remote(), remote: true);
+
+  /// 并发扫目录时同时打开的文件数上限。
+  ///
+  /// 为什么是 8：一次抓取的 runs 目录常有几十上百条，串行 `await for` 意味着
+  /// N 次「open → read → close」全排队 —— 打开「记录」页要等 N × 单次 IO。
+  /// 但也不能一把 `Future.wait` 全开：Android 单进程 fd 上限不高，记录一多就会
+  /// `Too many open files`；机械盘上并发太高还会因寻道抖动反而变慢。
+  /// 取 8 与 `kLatencyParallel` 同量级 —— 足够盖住 IO 延迟，又打不满 fd。
+  static const int _scanConcurrency = 8;
+
+  /// 扫一个「一次运行 = 一个目录」的结果根目录。
+  ///
+  /// 抽出来是因为 [listRuns] 与 [listRemote] 曾是 35 行逐行复制，只有目录名和
+  /// `isRemote` 标记不同 —— 而它们统计的是**同一份** result.csv 口径
+  /// （`Reason` 判可用、`Speed (MiB/s)` 取最快）。口径写两份，改一处漏一处时
+  /// 远程与本地记录的「可用/最快」就会悄悄不一致，且两边各有断言、测试全绿。
+  ///
+  /// 并发度见 [_scanConcurrency]；单条坏掉只跳过这一条，不影响其它条目。
+  static Future<List<RecordInfo>> _scanRunDir(
+    Directory dir, {
+    bool remote = false,
+  }) async {
     if (!await dir.exists()) return const [];
 
-    final out = <RecordInfo>[];
+    // 先把目录列完（单次顺序扫描，无法并行），再分批并发读各自的 result.csv。
+    final runs = <Directory>[];
     await for (final entity in dir.list()) {
-      if (entity is! Directory) continue;
-      final id = entity.path.split(Platform.pathSeparator).last;
-      final csv = File('${entity.path}/result.csv');
-      // 单条记录坏掉（半截 CSV / 编码异常）只跳过这一条，
-      // 不能让一次 IO 异常把整个列表打成「一直转圈」。
-      try {
-        if (!await csv.exists()) continue;
-        final rows = parseCsv(await csv.readAsString());
-        if (rows.isEmpty) continue;
+      if (entity is Directory) runs.add(entity);
+    }
 
-        var usable = 0;
-        var fastest = 0.0;
-        for (final r in rows) {
-          if ((r['Reason'] ?? '').isNotEmpty) continue;
-          usable++;
-          final v = double.tryParse(r['Speed (MiB/s)'] ?? '') ?? 0;
-          if (v > fastest) fastest = v;
-        }
-        out.add(RecordInfo(
-          id: id,
-          at: _formatId(id),
-          total: rows.length,
-          usable: usable,
-          fastest: fastest,
-        ));
-      } catch (_) {
-        continue;
+    final out = <RecordInfo>[];
+    for (var i = 0; i < runs.length; i += _scanConcurrency) {
+      final end = i + _scanConcurrency > runs.length
+          ? runs.length
+          : i + _scanConcurrency;
+      // Future.wait 的 eagerError 用不上：[_scanOneRun] 自己吞掉了单条异常并
+      // 返回 null，所以一批里坏一条不会拖垮整批。
+      final batch = await Future.wait(
+        runs.sublist(i, end).map((d) => _scanOneRun(d, remote: remote)),
+      );
+      for (final info in batch) {
+        if (info != null) out.add(info);
       }
     }
     out.sort((a, b) => b.id.compareTo(a.id));
     return out;
   }
 
-  /// 远程执行结果列表（结构与 [listRuns] 一致，目录不同）。
-  static Future<List<RecordInfo>> listRemote() async {
-    final dir = await Paths.remote();
-    if (!await dir.exists()) return const [];
-    final out = <RecordInfo>[];
-    await for (final entity in dir.list()) {
-      if (entity is! Directory) continue;
-      final id = entity.path.split(Platform.pathSeparator).last;
-      try {
-        final csv = File('${entity.path}/result.csv');
-        if (!await csv.exists()) continue;
-        final rows = parseCsv(await csv.readAsString());
-        if (rows.isEmpty) continue;
-        var usable = 0;
-        var fastest = 0.0;
-        for (final r in rows) {
-          if ((r['Reason'] ?? '').isNotEmpty) continue;
-          usable++;
-          final v = double.tryParse(r['Speed (MiB/s)'] ?? '') ?? 0;
-          if (v > fastest) fastest = v;
-        }
-        out.add(RecordInfo(
-          id: id,
-          at: _formatId(id),
-          total: rows.length,
-          usable: usable,
-          fastest: fastest,
-          isRemote: true,
-        ));
-      } catch (_) {
-        continue;
+  /// 读单条运行的 result.csv 并算出统计。坏掉（半截 CSV / 编码异常）返回 null。
+  ///
+  /// 返回 null 而不是抛异常，是为了让调用方保持「只跳过这一条」的语义 ——
+  /// 一次 IO 异常不能让整个列表打成「一直转圈」。
+  static Future<RecordInfo?> _scanOneRun(
+    Directory run, {
+    required bool remote,
+  }) async {
+    final id = run.path.split(Platform.pathSeparator).last;
+    try {
+      final csv = File('${run.path}/result.csv');
+      if (!await csv.exists()) return null;
+      // 走 parseCsvAsync：一次抓取的结果动辄几百 KB，解析是纯计算，
+      // 大文件时挪到后台 isolate，避免打开「记录」页时主 isolate 被卡住。
+      final rows = await parseCsvAsync(await csv.readAsString());
+      if (rows.isEmpty) return null;
+
+      var usable = 0;
+      var fastest = 0.0;
+      for (final r in rows) {
+        if ((r['Reason'] ?? '').isNotEmpty) continue;
+        usable++;
+        final v = double.tryParse(r['Speed (MiB/s)'] ?? '') ?? 0;
+        if (v > fastest) fastest = v;
       }
+      return RecordInfo(
+        id: id,
+        at: _formatId(id),
+        total: rows.length,
+        usable: usable,
+        fastest: fastest,
+        isRemote: remote,
+      );
+    } catch (_) {
+      // 单条记录坏掉只跳过这一条：不能让一次 IO 异常把整个列表打成「一直转圈」。
+      return null;
     }
-    out.sort((a, b) => b.id.compareTo(a.id));
-    return out;
   }
 
   /// 删除一条远程执行记录（整目录）。
+  ///
+  /// 不存在时静默返回（记录页删除按钮的语义是「删完就没了」，不是「必须存在」）。
   static Future<void> deleteRemote(String id) async {
+    _checkId(id);
     final dir = await Paths.remote();
     final target = Directory('${dir.path}/$id');
     if (await target.exists()) await target.delete(recursive: true);
@@ -141,6 +161,7 @@ class History {
 
   /// 直接读某条记录的 result.csv 原文（导出用；不重新序列化，保留引擎的列顺序）。
   static Future<String> readCsv(String id, {bool remote = false}) async {
+    _checkId(id);
     final dir = remote ? await Paths.remote() : await Paths.runs();
     final file = File('${dir.path}/$id/result.csv');
     if (!await file.exists()) throw Exception('这条记录没有 result.csv');
@@ -174,8 +195,7 @@ class History {
         try {
           final head = await raf.read(_archiveHeadBytes);
           final text = utf8.decode(head, allowMalformed: true);
-          final m =
-              RegExp(r'"total_hits"\s*:\s*(\d+)').firstMatch(text);
+          final m = RegExp(r'"total_hits"\s*:\s*(\d+)').firstMatch(text);
           if (m != null) hits = int.tryParse(m.group(1)!) ?? 0;
         } finally {
           await raf.close();
@@ -214,10 +234,7 @@ class History {
     return id;
   }
 
-  static String _formatTimestamp(DateTime t) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
-  }
+  static String _formatTimestamp(DateTime t) => dateTimeMinute(t);
 
   /// 存档文件名：`<ASN>-<yyyyMMdd-HHmmss>`，例如 `AS13335-20261120-223012.json`。
   ///
@@ -228,12 +245,8 @@ class History {
   static Future<String> saveArchive(String body) async {
     if (body.length < 100) throw Exception('内容过短，不存档');
     final dir = await Paths.archive();
-    final now = DateTime.now();
-    String two(int v) => v.toString().padLeft(2, '0');
-    final stamp = '${now.year}${two(now.month)}${two(now.day)}-'
-        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
     final asn = dominantAsn(body) ?? 'unknown';
-    final id = '$asn-$stamp';
+    final id = '$asn-${stampForFile(DateTime.now())}';
     final file = File('${dir.path}/$id.json');
     await file.writeAsString(body, flush: true);
     return file.path;
@@ -243,6 +256,7 @@ class History {
   static String dataTxtName(String archiveId) => '$archiveId-data.txt';
 
   static Future<String> readArchive(String id) async {
+    _checkId(id);
     final dir = await Paths.archive();
     final file = File('${dir.path}/$id.json');
     if (!await file.exists()) throw Exception('存档不存在：$id');
@@ -265,28 +279,24 @@ class History {
     await target.delete();
   }
 
+  /// 校验记录 ID，防止 `../` 逃出数据目录。
+  ///
+  /// **每一个「拼进路径的 id」都必须先过这里**：`deleteRun` / `deleteArchive`
+  /// 原本就调了，而 `readCsv` / `readArchive` / `deleteRemote` 漏了 ——
+  /// 这是校验覆盖不一致，属于**纵深防御**缺口。
+  ///
+  /// 定性要说准：当前 id 全部来自内部目录列举（[_scanRunDir] 的目录名）或
+  /// [dominantAsn] 生成的 `AS<数字>`，**没有外部可控入口**，所以不可利用。
+  /// 补它是为了防「以后有人把 id 接到用户输入上」（URL / 分享链接 / 剪贴板）——
+  /// 那时这条路径会直接变成 `../../databases/app.db` 式的任意文件读写。
+  /// 不要把它写成「已修复的漏洞」：那会让下一个人去追查一个不存在的攻击面。
   static void _checkId(String id) {
-    if (id.isEmpty || id.contains('..') || id.contains('/') || id.contains(r'\')) {
+    if (id.isEmpty ||
+        id.contains('..') ||
+        id.contains('/') ||
+        id.contains(r'\')) {
       throw Exception('非法的记录 ID');
     }
-  }
-
-  /// 导出到应用文档目录（Android 上为 /data/user/0/<pkg>/files，可通过分享导出）。
-  static Future<File> writeExport(String name, String content,
-      {required Directory target}) async {
-    final file = File('${target.path}/$name');
-    await file.writeAsString(content, flush: true);
-    return file;
-  }
-
-  static Future<String> exportBackup(AppSettings settings, Directory target) async {
-    final now = DateTime.now();
-    String two(int v) => v.toString().padLeft(2, '0');
-    final name = 'cytest-backup-${now.year}${two(now.month)}${two(now.day)}-'
-        '${two(now.hour)}${two(now.minute)}${two(now.second)}.json';
-    final file = await writeExport(name, const JsonEncoder.withIndent('  ').convert(settings.toJson()),
-        target: target);
-    return file.path;
   }
 
   static AppSettings importBackup(String raw) {

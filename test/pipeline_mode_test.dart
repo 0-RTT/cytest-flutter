@@ -99,7 +99,10 @@ void main() {
   test('三种模式全失败时都必须在 exit 1 之前把失败明细写进 CSV', () {
     final go = File('engine/pipeline.go').readAsStringSync();
 
-    for (final fn in ['func reportLatencyResults(', 'func reportSpeedResults(']) {
+    for (final fn in [
+      'func reportLatencyResults(',
+      'func reportSpeedResults('
+    ]) {
       final start = go.indexOf(fn);
       expect(start, greaterThan(-1), reason: '$fn 缺失');
       final tail = go.substring(start);
@@ -109,8 +112,7 @@ void main() {
       final writeAt = body.indexOf('writeResultCSV(');
       final zeroAt = body.indexOf('ok == 0');
       expect(writeAt, greaterThan(-1), reason: '$fn 必须写 result.csv');
-      expect(zeroAt, greaterThan(-1),
-          reason: '$fn 必须以「可用结果数」判定成败，不能用「跑没跑过」');
+      expect(zeroAt, greaterThan(-1), reason: '$fn 必须以「可用结果数」判定成败，不能用「跑没跑过」');
       // 关键顺序：先写盘、再给「0 条可用」的失败判定。
       // 反过来就是「exit 1 了但 CSV 没落盘」，App 侧 partial-CSV 兜底会失效，
       // 用户看到的是「没有测出可用结果（引擎退出码 N）」而不是失败明细。
@@ -136,7 +138,8 @@ void main() {
     // 直接 `indexOf('return nil')` 会先命中最前面那处早退，比较必然假失败。
     // 所以先收集全部位置，再判断「补写」落在哪两个 return 之间。
     final nilIdxs = <int>[];
-    for (var i = body.indexOf('return nil'); i >= 0;
+    for (var i = body.indexOf('return nil');
+        i >= 0;
         i = body.indexOf('return nil', i + 1)) {
       nilIdxs.add(i);
     }
@@ -144,8 +147,7 @@ void main() {
         reason: 'runSpeedTest 控制流变了，请重新审视本断言');
 
     final writeAt = body.indexOf('writeLatencyFailureCSV(');
-    expect(writeAt, greaterThan(-1),
-        reason: 'runSpeedTest 必须在延迟全失败时补写失败明细');
+    expect(writeAt, greaterThan(-1), reason: 'runSpeedTest 必须在延迟全失败时补写失败明细');
 
     // 补写要落在「无候选早退」之后（否则是死代码）……
     expect(writeAt, greaterThan(nilIdxs[0]),
@@ -185,15 +187,15 @@ void main() {
     expect(go, isNot(contains('func measureClientLatency(')),
         reason: 'TCP+TLS+HEAD 首字节口径已废弃：同一条 104.16.1.1:443 实测 2023ms，'
             '而原版 TCP 口径只有几十毫秒，用户看到的就是「延迟怎么这么大」');
-    expect(go, contains('measureTCPLatency(ctx, result.IP, result.Port, dialTimeout)'),
+    expect(go,
+        contains('measureTCPLatency(ctx, result.IP, result.Port, dialTimeout)'),
         reason: 'runLatencyStage 必须调用 TCP 口径的测量函数');
     expect(go, isNot(contains('http.MethodHead')),
         reason: 'HEAD 那套属于已废弃的首字节口径，别悄悄复活');
     expect(go, contains('func describeTCPLatencyError('),
         reason: '失败必须给可读 Reason（连接超时 / 连接失败）');
     // 只延迟模式只是「不按阈值淘汰」，跑不通的仍要失败。
-    expect(go, contains('case out.Latency < 0:'),
-        reason: '只延迟模式仍需把跑不通的判为失败');
+    expect(go, contains('case out.Latency < 0:'), reason: '只延迟模式仍需把跑不通的判为失败');
   });
 
   test('-sha1：-targets 清单必须先过指纹阶段，且不按端口预筛', () {
@@ -202,8 +204,7 @@ void main() {
     expect(go, contains('flag.Bool("sha1"'), reason: '缺少 -sha1 开关');
     expect(go, contains('func filterTargetsBySHA1('),
         reason: 'ip:port 清单这条路必须能跑阶段1（原版 runSHA1Filter 的等价物）');
-    expect(go, contains('[漏斗] 导入'),
-        reason: '必须打出漏斗，否则用户看不出被指纹筛掉了多少');
+    expect(go, contains('[漏斗] 导入'), reason: '必须打出漏斗，否则用户看不出被指纹筛掉了多少');
     // 原版口径：明文 HTTP + 读满上限，谁命中留谁；不许按端口加白名单。
     expect(go, contains('"http://" + net.JoinHostPort(j.ip, j.port)'));
     expect(go, isNot(contains('port == 80')));
@@ -232,8 +233,7 @@ void main() {
   test('测速代理不可用时：开测前探测并以 exit 2 明确报错', () {
     final go = File('engine/pipeline.go').readAsStringSync();
 
-    expect(go, contains('func probeProxy('),
-        reason: '缺了开测前的代理可达性探测');
+    expect(go, contains('func probeProxy('), reason: '缺了开测前的代理可达性探测');
     final mainIdx = go.indexOf('func main() {');
     expect(mainIdx, greaterThan(-1));
     final body = go.substring(mainIdx);
@@ -326,7 +326,8 @@ void main() {
   test('延迟用 dialTimeout、测速用 downloadTimeout，两者互不干扰', () {
     final go = File('engine/pipeline.go').readAsStringSync();
 
-    expect(go, contains('dialTimeout := time.Duration(cfg.DialTimeout) * time.Second'),
+    expect(go,
+        contains('dialTimeout := time.Duration(cfg.DialTimeout) * time.Second'),
         reason: 'TCP 延迟的预算必须是 dialTimeout');
     expect(go, contains('measureDownload(ctx, client, cfg.SpeedTestURL)'),
         reason: '测速阶段的行为与超时口径不能变');
@@ -350,8 +351,7 @@ void main() {
 
     expect(go, isNot(contains('系统目录里没读到证书')),
         reason: '桌面端每轮打这行是误导：HTTPS 其实是好的');
-    expect(go, contains('sawCertDir'),
-        reason: '只有「证书目录存在但没读到证书」才值得提醒');
+    expect(go, contains('sawCertDir'), reason: '只有「证书目录存在但没读到证书」才值得提醒');
     // Android 的「系统池空 → 靠 cert 目录补载」分支没有真机验不了，
     // 所以留了一行自检出口：真机跑 -protocol-selftest 就能看到走了哪条分支。
     expect(go, contains('func (s certPoolState) describe()'));

@@ -192,15 +192,15 @@ class _TestPageState extends State<TestPage> {
             // 只留「候选」一块：统计卡片（候选总量 / 当前阶段 / 可用）已移除，
             // 那三项在日志里本来就逐行可见，占着首屏只会挤压日志。
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: _inputCard(theme, state, hasTargets, running),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             // 日志模块：吃掉剩余空间、独立滚动，永远在首屏。
-            // fromLTRB 的 bottom=14 是「包底」：让卡片底边和圆角完整露出来。
+            // fromLTRB 的 bottom=16 是「包底」：让卡片底边和圆角完整露出来。
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: _RunLogCard(
                   scrollController: _logScroll,
                   onJumpToLatest: _jumpToLatest,
@@ -216,77 +216,75 @@ class _TestPageState extends State<TestPage> {
   }
 
   Widget _inputCard(
-    ThemeData theme, AppState state, bool hasTargets, bool running) =>
+          ThemeData theme, AppState state, bool hasTargets, bool running) =>
       GlassCard(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(PhosphorIconsRegular.folderOpen,
-                      size: 17, color: theme.colorScheme.primary),
-                  const SizedBox(width: 6),
-                  Text('候选', style: theme.textTheme.titleSmall),
-                  const Spacer(),
-                  if (hasTargets)
-                    TextButton(
-                      onPressed: running ? null : _clearTargets,
-                      child: const Text('清空'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              InkWell(
-                onTap: running ? null : _pickRecord,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  width: double.infinity,
-                  constraints: const BoxConstraints(minHeight: 52),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  // 与输入框同一套语言：细边白底，不再铺灰块。
-                  decoration: BoxDecoration(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: theme.colorScheme.outlineVariant
-                          .withValues(alpha: 0.9),
-                    ),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(PhosphorIconsRegular.folderOpen,
+                    size: 17, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Text('候选', style: theme.textTheme.titleSmall),
+                const Spacer(),
+                if (hasTargets)
+                  TextButton(
+                    onPressed: running ? null : _clearTargets,
+                    child: const Text('清空'),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        hasTargets
-                            ? PhosphorIconsRegular.fileText
-                            : PhosphorIconsRegular.listBullets,
-                        size: 18,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _summaryLabel,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: hasTargets
-                                ? null
-                                : theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      Icon(PhosphorIconsRegular.caretRight,
-                          size: 18, color: theme.colorScheme.onSurfaceVariant),
-                    ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: running ? null : _pickRecord,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 52),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                // 与输入框同一套语言：细边白底，不再铺灰块。
+                decoration: BoxDecoration(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color:
+                        theme.colorScheme.outlineVariant.withValues(alpha: 0.9),
                   ),
                 ),
+                child: Row(
+                  children: [
+                    Icon(
+                      hasTargets
+                          ? PhosphorIconsRegular.fileText
+                          : PhosphorIconsRegular.listBullets,
+                      size: 18,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _summaryLabel,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: hasTargets
+                              ? null
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    Icon(PhosphorIconsRegular.caretRight,
+                        size: 18, color: theme.colorScheme.onSurfaceVariant),
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
-            ],
+            ),
+          ],
         ),
       );
-
 }
 
 /// 记录选择结果。
@@ -471,12 +469,18 @@ class _RecordPickerSheetState extends State<_RecordPickerSheet> {
             final (archives, runs) = snapshot.data!;
             if (archives.isEmpty && runs.isEmpty) {
               body = Center(
-                child: Text('还没有记录，先去「获取数据」抓一次',
-                    style: TextStyle(color: theme.hintColor)),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('还没有记录，先去「获取数据」抓一次',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      )),
+                ),
               );
             } else {
               body = ListView(
-                padding: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.only(bottom: 16),
                 children: [
                   _sectionHeader(theme, 'Censys 存档（${archives.length}）'),
                   if (archives.isEmpty)
@@ -525,10 +529,10 @@ class _RecordPickerSheetState extends State<_RecordPickerSheet> {
       );
 
   Widget _emptyHint(ThemeData theme, String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Text(text,
             style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.hintColor)),
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       );
 
   Widget _tile(ThemeData theme, RecordInfo info) {
@@ -542,12 +546,13 @@ class _RecordPickerSheetState extends State<_RecordPickerSheet> {
       dense: true,
       enabled: _loadingId == null,
       leading: Icon(
-        info.isArchive ? PhosphorIconsRegular.archive : PhosphorIconsRegular.clockCounterClockwise,
+        info.isArchive
+            ? PhosphorIconsRegular.archive
+            : PhosphorIconsRegular.clockCounterClockwise,
         size: 20,
         color: theme.colorScheme.onSurfaceVariant,
       ),
-      title: Text(subtitle,
-          maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: loading
           ? const SizedBox(
               width: 16,

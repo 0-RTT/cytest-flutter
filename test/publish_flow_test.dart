@@ -7,8 +7,7 @@ import 'package:cytest/ui/pages/publish_page.dart';
 import 'package:cytest/ui/pages/result_page.dart';
 import 'package:cytest/ui/pages/vless_test_page.dart';
 
-const _template =
-    'vless://8b1c2d3e-4f5a-4b6c-8d9e-0a1b2c3d4e5f@1.2.3.4:443'
+const _template = 'vless://8b1c2d3e-4f5a-4b6c-8d9e-0a1b2c3d4e5f@1.2.3.4:443'
     '?encryption=none&security=tls&type=ws#test';
 
 AppState _state() {
@@ -40,7 +39,8 @@ AppState _state() {
   return s;
 }
 
-Widget _host(Widget child, AppState state) => ChangeNotifierProvider<AppState>.value(
+Widget _host(Widget child, AppState state) =>
+    ChangeNotifierProvider<AppState>.value(
       value: state,
       child: MaterialApp(home: child),
     );
@@ -76,8 +76,7 @@ void main() {
       expect(find.text('推送 (0)'), findsOneWidget);
       expect(
         tester
-            .widget<FilledButton>(
-                find.widgetWithText(FilledButton, '推送 (0)'))
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '推送 (0)'))
             .onPressed,
         isNull,
       );
@@ -99,7 +98,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byKey(const ValueKey('publish_preview_panel')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('publish_preview_panel')), findsOneWidget);
       expect(find.text('base64 订阅预览'), findsOneWidget);
 
       await tester.tap(find.text('yaml'));

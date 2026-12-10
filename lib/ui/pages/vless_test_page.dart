@@ -71,9 +71,8 @@ class _VlessTestPageState extends State<VlessTestPage> {
   void _applyDefaultSelection(List<LinkTestResult> results) {
     _selectedKeys
       ..clear()
-      ..addAll(results
-          .where((r) => r.hasSpeed && _selectable(r))
-          .map((r) => r.key));
+      ..addAll(
+          results.where((r) => r.hasSpeed && _selectable(r)).map((r) => r.key));
   }
 
   Future<void> _run() async {
@@ -136,8 +135,8 @@ class _VlessTestPageState extends State<VlessTestPage> {
 
   void _toggleAll(List<LinkTestResult> results) {
     final selectable = results.where(_selectable).map((r) => r.key).toList();
-    final allSelected = selectable.isNotEmpty &&
-        selectable.every(_selectedKeys.contains);
+    final allSelected =
+        selectable.isNotEmpty && selectable.every(_selectedKeys.contains);
     setState(() {
       if (allSelected) {
         _selectedKeys.clear();
@@ -196,14 +195,17 @@ class _VlessTestPageState extends State<VlessTestPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
+    // 不整页 watch：测一条线路会打十几行日志，而结果只在单条落定时变一次。
+    // 日志由 [_LogSection] 自己订阅，页面只订阅「结果 / 阶段 / 错误」。
+    final state = context.read<AppState>();
+    final (results, running, stage, error) =
+        context.select<AppState, (List<LinkTestResult>, bool, String, String?)>(
+      (s) => (s.linkResults, s.linkTestRunning, s.linkStage, s.linkTestError),
+    );
     final theme = Theme.of(context);
-    final running = state.linkTestRunning;
 
-    _autoScrollLogs();
-
-    final sorted = sortLinkResults(state.linkResults, sort: _sort);
-    final selectedCount = _selectedTargets(state.linkResults).length;
+    final sorted = sortLinkResults(results, sort: _sort);
+    final selectedCount = _selectedTargets(results).length;
 
     return Scaffold(
       appBar: GlassAppBar(
@@ -224,51 +226,46 @@ class _VlessTestPageState extends State<VlessTestPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-              child: _headerCard(theme, state, running),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: _headerCard(theme, results, stage, running),
             ),
             if (_invalid)
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: Text(
                   _targetsMissing
                       ? '目标列表为空：返回结果页重新勾选节点后再进入'
                       : '没有可用的 vless 模板：先在「线路与代理」或设置里填一条',
-                  style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
+                  style:
+                      TextStyle(color: theme.colorScheme.error, fontSize: 12),
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-              child: _toolbar(theme, state, sorted, running),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: _toolbar(theme, sorted, running),
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: _resultList(theme, sorted, running),
               ),
             ),
             SizedBox(
               height: 170,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                child: LogPanel(
-                  key: const ValueKey('vless_test_log_card'),
-                  title: '测速日志',
-                  lines: state.logs,
-                  running: running,
-                  emptyText: '尚未开始测试',
-                  scrollController: _logScroll,
-                  onJumpToLatest: _jumpToLatest,
-                  onCopy: _copyLogs,
-                ),
+              child: _LogSection(
+                scrollController: _logScroll,
+                running: running,
+                onJumpToLatest: _jumpToLatest,
+                onCopy: _copyLogs,
+                onAutoScroll: _autoScrollLogs,
               ),
             ),
-            if (state.linkTestError != null)
+            if (error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                child: Text(state.linkTestError!,
-                    style:
-                        TextStyle(color: theme.colorScheme.error, fontSize: 12)),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(error,
+                    style: TextStyle(
+                        color: theme.colorScheme.error, fontSize: 12)),
               ),
           ],
         ),
@@ -277,12 +274,12 @@ class _VlessTestPageState extends State<VlessTestPage> {
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: FilledButton.icon(
               key: const ValueKey('vless_test_push'),
               onPressed: running || _invalid || selectedCount == 0
                   ? null
-                  : () => _push(state.linkResults),
+                  : () => _push(results),
               icon: const Icon(PhosphorIconsRegular.paperPlaneRight, size: 18),
               label: Text('推送 ($selectedCount)'),
             ),
@@ -292,78 +289,72 @@ class _VlessTestPageState extends State<VlessTestPage> {
     );
   }
 
-  Widget _headerCard(ThemeData theme, AppState state, bool running) {
-    final done = state.linkResults
+  Widget _headerCard(ThemeData theme, List<LinkTestResult> results,
+      String stage, bool running) {
+    final done = results
         .where((r) =>
             r.state == ProbeState.done ||
             r.state == ProbeState.failed ||
             r.state == ProbeState.cancelled)
         .length;
     return GlassCard(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Icon(PhosphorIconsRegular.flask,
-                    size: 17, color: theme.colorScheme.primary),
-                const SizedBox(width: 6),
-                Text('VLESS 测试', style: theme.textTheme.titleSmall),
-                const Spacer(),
-                Text('${widget.targets.length} 个目标',
-                    style: theme.textTheme.labelSmall),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _templateMissing
-                  ? '未配置模板'
-                  : '模板已就绪 · ${widget.template.length} 字符',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                FilledButton.icon(
-                  onPressed: running || _invalid ? null : _run,
-                  icon: Icon(
-                    state.linkResults.isEmpty
-                        ? PhosphorIconsRegular.play
-                        : PhosphorIconsRegular.arrowClockwise,
-                    size: 18,
-                  ),
-                  label: Text(
-                    running
-                        ? '测速中…'
-                        : (state.linkResults.isEmpty ? '开始测试' : '重新测试'),
-                  ),
+                  size: 17, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Text('VLESS 测试', style: theme.textTheme.titleSmall),
+              const Spacer(),
+              Text('${widget.targets.length} 个目标',
+                  style: theme.textTheme.labelSmall),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _templateMissing ? '未配置模板' : '模板已就绪 · ${widget.template.length} 字符',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              FilledButton.icon(
+                onPressed: running || _invalid ? null : _run,
+                icon: Icon(
+                  results.isEmpty
+                      ? PhosphorIconsRegular.play
+                      : PhosphorIconsRegular.arrowClockwise,
+                  size: 18,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    state.linkStage.isEmpty
-                        ? '待开始'
-                        : '${state.linkStage} · $done/${state.linkResults.length}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall
-                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
+                label: Text(
+                  running ? '测速中…' : (results.isEmpty ? '开始测试' : '重新测试'),
                 ),
-              ],
-            ),
-          ],
-        ),
-      );
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  stage.isEmpty ? '待开始' : '$stage · $done/${results.length}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _toolbar(
     ThemeData theme,
-    AppState state,
     List<LinkTestResult> sorted,
     bool running,
   ) {
@@ -380,17 +371,15 @@ class _VlessTestPageState extends State<VlessTestPage> {
           ],
           selected: <LinkResultSort>{_sort},
           // 测速进行中禁止切换排序：正在刷新的行会跳来跳去。
-          onSelectionChanged: running
-              ? null
-              : (s) => setState(() => _sort = s.first),
+          onSelectionChanged:
+              running ? null : (s) => setState(() => _sort = s.first),
           showSelectedIcon: false,
           style: const ButtonStyle(visualDensity: VisualDensity.compact),
         ),
         const Spacer(),
         TextButton(
-          onPressed: running || selectable.isEmpty
-              ? null
-              : () => _toggleAll(sorted),
+          onPressed:
+              running || selectable.isEmpty ? null : () => _toggleAll(sorted),
           child: Text(allSelected ? '取消全选' : '全选'),
         ),
       ],
@@ -403,94 +392,107 @@ class _VlessTestPageState extends State<VlessTestPage> {
     bool running,
   ) {
     if (sorted.isEmpty) {
-      return Center(
-        child: Text('还没有结果，点「开始测试」跑一轮',
-            style: TextStyle(color: theme.hintColor)),
+      return GlassEmptyState(
+        icon: PhosphorIconsRegular.waveform,
+        message: '还没有测速结果',
+        hint: _invalid ? '目标或模板缺失，先补齐再回来跑。' : '点上面的「开始测试」跑一轮：先测延迟，再测速度。',
+        actionLabel: _invalid || running ? null : '开始测试',
+        onAction: _invalid || running ? null : () => _run(),
       );
     }
-    return GlassCard(
-      shadow: false,
-      padding: EdgeInsets.zero,
-      child: ListView.separated(
-        // 底部 12 让最后一行远离卡片圆角，不再像被切掉。
-        padding: const EdgeInsets.only(bottom: 12),
-        itemCount: sorted.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
-        itemBuilder: (_, i) {
-          final r = sorted[i];
-          final canSelect = _selectable(r);
-          final selected = _selectedKeys.contains(r.key);
-          return ListTile(
-            dense: true,
-            onTap: running || !canSelect ? null : () => _toggle(r.key),
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IgnorePointer(
-                  child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: Checkbox(
-                      value: selected,
-                      onChanged: canSelect ? (_) {} : null,
+    // 结果列表在测速期间会逐行刷新，独立成层避免把整页拖进重绘。
+    return RepaintBoundary(
+      child: GlassCard(
+        shadow: false,
+        padding: EdgeInsets.zero,
+        child: ListView.separated(
+          // 底部 12 让最后一行远离卡片圆角，不再像被切掉。
+          padding: const EdgeInsets.only(bottom: 12),
+          itemCount: sorted.length,
+          separatorBuilder: (_, __) => const Divider(height: 1),
+          itemBuilder: (_, i) {
+            final r = sorted[i];
+            final canSelect = _selectable(r);
+            final selected = _selectedKeys.contains(r.key);
+            return ListTile(
+              dense: true,
+              onTap: running || !canSelect ? null : () => _toggle(r.key),
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IgnorePointer(
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: Checkbox(
+                        value: selected,
+                        onChanged: canSelect ? (_) {} : null,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 2),
-                Text('${i + 1}',
-                    style: theme.textTheme.labelSmall
-                        ?.copyWith(color: theme.hintColor)),
-              ],
-            ),
-            title: Text(
-              r.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontFamilyFallback: const ['sans-serif'],
-                color: canSelect ? null : theme.hintColor,
+                  const SizedBox(width: 2),
+                  Text('${i + 1}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      )),
+                ],
               ),
-            ),
-            subtitle: Text(
-              r.error == null
-                  ? '${r.host}:${r.port}'
-                  : '${r.host}:${r.port} · ${r.error}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontFamily: 'monospace',
-                fontFamilyFallback: const ['sans-serif'],
-                color: r.error != null
-                    ? theme.colorScheme.error
-                    : theme.hintColor,
+              title: Text(
+                r.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontFamilyFallback: const ['sans-serif'],
+                  color: canSelect ? null : theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  _speedText(r),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: r.hasSpeed
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
+              subtitle: Text(
+                r.error == null
+                    ? '${r.host}:${r.port}'
+                    : '${r.host}:${r.port} · ${r.error}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                  fontFamilyFallback: const ['sans-serif'],
+                  color: r.error != null
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
-                Tooltip(
-                  message: '建连后一跳往返（与 v2rayN「真连接延迟」同口径）',
-                  child: Text(
-                    r.latencyKnown ? '${r.latencyMs} ms' : '—',
-                    style: TextStyle(fontSize: 11, color: theme.hintColor),
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    _speedText(r),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: r.hasSpeed
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                  Tooltip(
+                    message: '建连后一跳往返（与 v2rayN「真连接延迟」同口径）',
+                    child: Text(
+                      r.latencyKnown ? '${r.latencyMs} ms' : '—',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -501,5 +503,51 @@ class _VlessTestPageState extends State<VlessTestPage> {
     if (r.error != null) return '失败';
     if (!r.hasSpeed) return '未测';
     return '${(r.speedMib ?? 0).toStringAsFixed(2)} MiB/s';
+  }
+}
+
+/// 测速日志区：**只**订阅 `logs`。
+///
+/// 页面本身用 `select` 订阅结果，日志不再触发整页（标题卡 + 排序条 + 几十行
+/// 结果）重建；这一层只重建日志面板，并且被 `RepaintBoundary` 圈住，
+/// 周围的静止区域不会被拖进重绘。
+class _LogSection extends StatelessWidget {
+  const _LogSection({
+    required this.scrollController,
+    required this.running,
+    required this.onJumpToLatest,
+    required this.onCopy,
+    required this.onAutoScroll,
+  });
+
+  final ScrollController scrollController;
+  final bool running;
+  final VoidCallback onJumpToLatest;
+  final Future<void> Function() onCopy;
+  final VoidCallback onAutoScroll;
+
+  @override
+  Widget build(BuildContext context) {
+    // `logs` 是原地追加的 List，`select` 比较的是引用、永远不变，所以这里
+    // 直接 watch：它的子树只有日志面板本身，代价就是「该重画的只有它」。
+    final state = context.watch<AppState>();
+    // 自动滚动必须由「日志驱动的重建」触发：页面已经不再因日志重建，
+    // 放在页面 build 里会永远等不到下一次滚动。
+    onAutoScroll();
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: LogPanel(
+          key: const ValueKey('vless_test_log_card'),
+          title: '测速日志',
+          lines: state.logs,
+          running: running,
+          emptyText: '尚未开始测试',
+          scrollController: scrollController,
+          onJumpToLatest: onJumpToLatest,
+          onCopy: onCopy,
+        ),
+      ),
+    );
   }
 }

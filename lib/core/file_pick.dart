@@ -52,7 +52,8 @@ class KeyFileCandidate {
 ///
 /// 返回 `null` = 用户取消；返回字符串 = 目标 URI（只用于提示，别当路径用）。
 /// 为什么不用写外部存储：Android 10+ 需要 Media/MANAGE 权限，SAF 一次授权就够。
-Future<String?> saveTextFile({required String name, required String content}) async {
+Future<String?> saveTextFile(
+    {required String name, required String content}) async {
   try {
     return await _channel.invokeMethod<String>('saveTextFile', {
       'name': name,

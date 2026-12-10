@@ -58,8 +58,7 @@ void main() {
   test('path_provider_android 停在 JNI 迁移前的 2.2.x', () {
     final v = _versionOf('path_provider_android');
     expect(v, isNotEmpty, reason: 'pubspec.lock 里找不到该依赖');
-    expect(v, startsWith('2.2.'),
-        reason: '2.3.0 起改为 JNI 实现，真机必炸；实际解析到 $v');
+    expect(v, startsWith('2.2.'), reason: '2.3.0 起改为 JNI 实现，真机必炸；实际解析到 $v');
   },
       skip: _hasAndroidImpl
           ? null
@@ -69,8 +68,7 @@ void main() {
   test('shared_preferences_android 停在 JNI 迁移前的 2.4.x', () {
     final v = _versionOf('shared_preferences_android');
     expect(v, isNotEmpty, reason: 'pubspec.lock 里找不到该依赖');
-    expect(v, startsWith('2.4.'),
-        reason: '2.5.0 起改为 JNI 实现；实际解析到 $v');
+    expect(v, startsWith('2.4.'), reason: '2.5.0 起改为 JNI 实现；实际解析到 $v');
   },
       skip: _hasAndroidImpl
           ? null
