@@ -17,7 +17,6 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 - CI 只监听 `v*` tag；一个 tag 出 APK + Windows 安装包 + zip。push main 只跑闸门。
 - 基线 v1.0.85：APK 27.83 / 安装包 24.38 / zip 33.24 MiB。
 - 推送前必跑 `tool/precheck.sh`（版本源→format→analyze→test→覆盖率 65%→备份策略）；tag 后必须等 CI success 才收尾。
-- 查 CI 用 `curl --ssl-no-revoke --socks5-hostname 127.0.0.1:10808`；**job 日志要 PAT**（未认证 403），token 在 `git remote` URL 里。
 
 ## 2. 工作方式（用户要求）
 
@@ -47,7 +46,6 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 - Scaffold body 包 `SafeArea(top: false)`；M3 压 IconButton 必须 `style: ButtonStyle`。
 - 长跑页日志统一 `LogPanel`，不塞进滚动列表。**常驻动画先算帧成本**（本机虚拟显卡，软光栅一帧 30~300ms）。
-- WebView 必须真实可见；弹层 controller 由弹层自己持有。
 
 ## 6. 容易改坏
 
@@ -66,13 +64,11 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 - **windows-latest（2026-12 起）bash 无 unzip**，flutter-action 解包 exit 127；Git usr/bin 也没有 → `choco install unzip`。
 - golden 测试要入库、**只跳过像素比对不跳过用例**（`skip:` 会让用例在 CI 不执行 → 覆盖率口径错配）；`setUpAll` 加载中文字体在 Linux 会硬失败。
 - `dart format`（3.14 新格式化器）一次性改 43 文件；format 闸门与 CI 必须同版本。
-- 覆盖率 awk 汇总遇重复 `SF:` 会双算。
 - 只信报告会翻车：一律 grep/`git show` 复核。
-- 本机「没网」先看 v2rayN 10808；`Platform.isWindows` 分派要排除测试进程（`FLUTTER_TEST`）。
+- 本机「没网」先看 v2rayN 10808；`Platform.isWindows` 要排除测试进程（`FLUTTER_TEST`）。
 
 ## 8. 遗留
 
 1. 签名轮换未执行（jks + 明文口令仍在库，门禁只 warning）：旧 key 发通知版 → rotate → secret 与 EXPECTED_SHA256 同批改 → finalize。
 2. 设置「切走就丢」依赖 `AppLifecycleListener`，设置页常驻不 dispose → 必须真机验。
-3. 测速真实读数、`path_provider` JNI、SmartScreen 本地无法验证（本机 Censys 出口被标记）。
 4. 上帝对象拆分顺序：`LinkResultTable` → `ProxyIpStore` → `LogBus` → 最后 `ProbeScheduler`。
