@@ -87,6 +87,10 @@ Future<void> _loadCjkFont() async {
     await loader.load();
     return;
   }
+  // CI（Linux）没有中文字体，而预览图的基线图又不在仓库里 —— 此时根本不会
+  // 比像素，字体加载失败不该让整份套件红。只有在真的要比图（本机有 goldens）
+  // 时才把缺少字体当成致命错误。
+  if (_skipGoldens) return;
   fail('找不到中文字体，预览图会全是方块');
 }
 
@@ -160,7 +164,12 @@ Widget _app(Widget child) => ChangeNotifierProvider(
     );
 
 void main() {
-  setUpAll(_loadCjkFont);
+  // 只在要比图时加载中文字体：CI 上既没有字体也没有基线，加载它没有意义，
+  // 而 setUpAll 里抛 fail 会让整个文件 5 个用例全红（实测踩过）。
+  setUpAll(() async {
+    if (_skipGoldens) return;
+    await _loadCjkFont();
+  });
 
   testWidgets('记录页预览：三个分组 + VLESS 历史', (tester) async {
     tester.view.physicalSize = const Size(1080, 2160);

@@ -39,6 +39,16 @@ need_keytool() { [ -n "$KEYTOOL" ] || die "找不到 keytool。先 source /c/cyt
 
 cmd_status() {
   echo "== 仓库状态"
+  # 规则集预检：`--no-index` 让 check-ignore 忽略「当前是否被跟踪」，只回答
+  # 「如果现在 untrack，它会被忽略吗」。这是轮换前**唯一零风险**发现
+  # 「finalize 会把旧 key 变成可被 git add 捡回」的手段。
+  if git check-ignore -q --no-index "$JKS"; then
+    echo "  finalize 后     : ✅ 会被忽略（旧 key 不会回到仓库）"
+  else
+    echo "  finalize 后     : 🔴 不会被忽略 —— 旧 key 会在下次 git add -A 时回到仓库"
+    git check-ignore -v --no-index "$JKS" 2>/dev/null | sed 's/^/     /' || true
+    echo "    修法：删掉 android/.gitignore 里的 !app/cytest-release.jks"
+  fi
   if git ls-files --error-unmatch "$JKS" >/dev/null 2>&1; then
     echo "  $JKS            : 仍在版本控制内（🔴 未轮换）"
   else
@@ -157,6 +167,15 @@ EOF
 # 阶段三：停止跟踪旧 jks，并去掉 .gitignore 里的反忽略规则。
 # 只动索引，不删本地文件 —— 本地那份还要用来给存量用户签最后一版。
 cmd_finalize() {
+  # 前置否决：规则集必须先自证「untrack 之后会被忽略」。否则 finalize 只是
+  # 把旧 key 从索引里拿出来、让它变成未忽略文件，下一次 `git add -A` 原样捡回，
+  # 而脚本还会打印「✓ 已删除反忽略规则」—— 轮换白做且无任何红信号。
+  # 注意 `-q` 才是「是否被忽略」（0=被忽略），`-v` 的退出码是「是否有 pattern
+  # 命中」，否定 pattern 也算命中，用它判绿会恒绿。
+  if ! git check-ignore -q --no-index "$JKS"; then
+    git check-ignore -v --no-index "$JKS" 2>/dev/null | sed 's/^/    /' || true
+    die "拒绝 finalize：$JKS 在 untrack 之后仍不会被忽略 —— 先清掉 android/.gitignore 的反忽略规则"
+  fi
   if ! git ls-files --error-unmatch "$JKS" >/dev/null 2>&1; then
     echo "✓ $JKS 已不在版本控制内，无需处理"
   else
