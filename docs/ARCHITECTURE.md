@@ -26,9 +26,11 @@ App 进程
 
 cytest/
 ├── runs/<时间戳>/       三阶段结果：input.txt、config.json、result.csv
-├── archives/            Censys 抓取快照（JSON）
+├── remote/<id>/         远程执行结果：与 runs/ 同结构，id 带 ASN 与 -remote 后缀
+├── archive/             Censys 抓取快照（JSON）
 ├── linktest/<ts>.json   链路测速结果，保留最近 20 条
-└── xray/proxyip.csv     回源 IP 列表（+ proxyip-state.json 记录成功/失败）
+├── xray/proxyip.csv     回源 IP 列表（+ proxyip-state.json 记录成功/失败）
+└── known_hosts.json     已信任的 SSH 主机指纹（TOFU；重置入口在设置 → 远程执行）
 ```
 
 ## 3. 分层
@@ -47,8 +49,9 @@ core/      路径、设置模型、二进制释放、信号量、IDN
 
 | 文件 | 职责 |
 |---|---|
-| `core/paths.dart` | 所有目录的一次性创建与访问（`runs/` `archives/` `linktest/` `xray/`） |
-| `core/settings.dart` | `AppSettings` 模型 + `SharedPreferences` 读写 + 一次性迁移 + 默认值 |
+| `core/paths.dart` | 所有目录的一次性创建与访问（`runs/` `remote/` `archive/` `linktest/` `xray/`） |
+| `core/time_fmt.dart` | 时间格式化的唯一来源（`stampForFile` 是**持久化契约**：目录名/文件名与 `History._formatId` 的解析形状） |
+| `core/settings.dart` | `AppSettings` 模型 + `SharedPreferences` 读写 + 一次性迁移 + 默认值；`toEngineJson()` 是引擎 config 的**唯一**字段表 |
 | `core/bin.dart` | 释放 `libpipeline.so` / `libxray.so` 的路径；远程执行用的 Linux 引擎 |
 | `core/semaphore.dart` | 并发闸门（`acquire`/`release`/`drain`/`reopen`），支撑「取消即停」 |
 | `data/vless.dart` | vless 链接解析与展开（含 IDN、`#remark`、查询表） |
@@ -62,7 +65,8 @@ core/      路径、设置模型、二进制释放、信号量、IDN
 | `data/mihomo.dart` | mihomo YAML 生成（手写 emitter，字段与主流生成器对齐） |
 | `data/publish.dart` | 订阅/YAML 组装、推送前的产物准备 |
 | `data/github.dart` | GitHub Contents API 上传（可走本机代理） |
-| `data/remote.dart` | SSH 执行：上传 Linux 引擎、跑三阶段、拉回结果 |
+| `data/remote.dart` | SSH 执行：上传 Linux 引擎、跑三阶段、拉回结果；**TOFU 主机指纹校验**（见 `known_hosts.dart`） |
+| `data/known_hosts.dart` | SSH 主机指纹的 TOFU 存储与校验（`known_hosts.json`，位于应用私有目录；不匹配即拒绝连接，重置入口在设置 → 远程执行） |
 | `data/censys_*.dart` | 抓取编排、Cookie 快路径、原生 WebView 通道、失败诊断 |
 | `state/app_state.dart` | 全局状态：设置、抓取、三阶段运行、链路测速、推送、日志 |
 
@@ -75,7 +79,7 @@ fetch_page → AppState.fetch
   │    失败分流：JSON 直接用 / 挑战页·401·403 清 Cookie 回退 WebView
   │                / 无状态码（握手失败）→ 本会话禁用快路径（maxHttpFailures=2）
   └─ 回退：原生 WebView（页面内 fetch），成功后落 Cookie
-结果写入 archives/ 并进入结果页
+结果写入 archive/ 并进入结果页
 ```
 
 ### 5.2 三阶段本地测试
@@ -201,7 +205,7 @@ AUTO 模式下速度阶段的 TTFB 只在「本条还没延迟」时才兼作延
 | 分组 | 目录 | 一行显示 | 点击 |
 |---|---|---|---|
 | Censys 测速结果 | `runs/` | 时间 + 可用/总数 + 最快速度 | 进结果页（可排序、导出、推送） |
-| Censys 抓取存档 | `archives/` | 时间 + 命中数 / 大小 | 载入回三阶段测试页重跑 |
+| Censys 抓取存档 | `archive/` | 时间 + 命中数 / 大小 | 载入回三阶段测试页重跑 |
 | VLESS 测速结果 | `linktest/` | 时间 + 模式 + 可用/总数 + 最快速度 | 进 VLESS 页（结果已就绪、默认勾选、可直接推送） |
 
 多选删除：AppBar 勾选图标 → 每行出现 checkbox → 底部「删除 N 项 / 全选」；按种类分发删除，单条失败不影响其余。

@@ -110,7 +110,8 @@ void _usage() {
   stdout.writeln('  --port        本机代理端口（默认 20000，即批量 xray 的第一个入站）');
   stdout.writeln('  --url         测速地址（默认 $kDefaultSpeedUrl）');
   stdout.writeln('  --latency-url 延迟地址（默认 $kDefaultLatencyUrl）');
-  stdout.writeln('  --mode        latency = 只测 TTFB；speed = 只测吞吐；both = 都测（默认）');
+  stdout
+      .writeln('  --mode        latency = 只测 TTFB；speed = 只测吞吐；both = 都测（默认）');
 }
 
 Future<int> _run(_Args args) async {

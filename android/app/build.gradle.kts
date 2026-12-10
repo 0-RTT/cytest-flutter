@@ -58,6 +58,11 @@ android {
                 keyAlias = props.getProperty("keyAlias") ?: "cytest"
                 keyPassword = props.getProperty("keyPassword")
             } else {
+                // ⚠️ 这条回落看着像 fail-open，但它不是：CI 的 `Signing assertion`
+                // 把证书 SHA-256 钉成了常量（.github/workflows/build.yml），
+                // 回落产出的包会被那道断言拦下。**两者必须同时存在** ——
+                // 删回落 → 旧 key 的「通知版」发不出来；删断言 → 回落就真成了
+                // 「换把 key 也能过」。别把其中任何一半当冗余删掉。
                 storeFile = file("cytest-release.jks")
                 storePassword = "cytest123"
                 keyAlias = "cytest"

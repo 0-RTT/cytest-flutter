@@ -145,8 +145,8 @@ Future<_Sample> _measure({
 }) async {
   // 第二跳可能落在**另一个**服务对象上，两条连接的计数必须一起算，
   // 否则「跨端口跳转新建了连接」这件事会被漏量（踩过）。
-  final before = inbound.clientPorts.length +
-      (hopInbound?.clientPorts.length ?? 0);
+  final before =
+      inbound.clientPorts.length + (hopInbound?.clientPorts.length ?? 0);
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 8)
     ..findProxy = (Uri _) => useProxy ? 'PROXY 127.0.0.1:$port' : 'DIRECT';

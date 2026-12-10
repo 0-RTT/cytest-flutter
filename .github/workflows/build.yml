@@ -475,26 +475,29 @@ jobs:
             echo '✓ 仓库内无 .jks、无明文口令'
           fi
 
-      # 反忽略规则一致性：jks 的「不要忽略我」规则有**两处**（根 .gitignore 与
+      # 轮换半途而废探测器：jks 的「不要忽略我」规则有两处（根 .gitignore 与
       # android/.gitignore，git 里更深目录优先）。`rotate-keystore.sh finalize`
-      # 早期只删根那条，于是 `git rm --cached` 之后文件仍未被忽略 → untracked →
-      # 下一次 `git add -A` 把旧 key 原样加回仓库，而轮换看起来"做完了"。
-      # 半清状态必然是 bug，判据是结构性的，不依赖任何人的记忆。
+      # 早期只删根那条 → `git rm --cached` 之后文件仍未被忽略 → untracked →
+      # 下一次 `git add -A` 把旧 key 原样加回仓库，轮换等于白做。
       #
-      # 注：`grep -c` 无命中时退出码 1，在 `$(...)` 里会让赋值失败、`set -e` 直接
-      # 中止，所以必须 `|| true`。
+      # 判据用的是**不变量**而不是「数两处规则行数是否相等」：数行数对"以后
+      # 有人在第三个 .gitignore 里再加一条反忽略"完全不设防。
+      # 注意 `git check-ignore` 对**已跟踪文件一律返回 1**，所以必须先判是否
+      # 仍被跟踪：今天（轮换未执行）绿，finalize 之后立刻红，恰好卡在"做了一半"。
       - name: Keystore negation consistency
         shell: bash
         run: |
           set -euo pipefail
-          a=$(grep -c '^!android/app/cytest-release.jks$' .gitignore || true)
-          b=$(grep -c '^!app/cytest-release.jks$' android/.gitignore || true)
-          echo "反忽略规则：根 .gitignore=$a 处，android/.gitignore=$b 处"
-          if [ "${a:-0}" != "${b:-0}" ]; then
-            echo "::error title=反忽略规则只清了一半::根=$a、android=$b —— finalize 跑过但没清干净，下一次 git add -A 会把旧 key 加回来"
+          JKS=android/app/cytest-release.jks
+          if git ls-files --error-unmatch "$JKS" >/dev/null 2>&1; then
+            echo "· $JKS 仍被跟踪（轮换未执行），跳过本项"
+            exit 0
+          fi
+          if ! git check-ignore -q "$JKS"; then
+            echo "::error title=旧 keystore 既不在索引也不被忽略::$JKS 会在下次 git add -A 时回到仓库（反忽略规则没清干净）"
             exit 1
           fi
-          echo '✓ 两处反忽略规则同进同退'
+          echo "✓ $JKS 已移出版本控制且确实被忽略"
 
       - name: Analyze
         # 不能用 `|| true`：那会把 error 的退出码一起吞掉，即使 analyze 报 error

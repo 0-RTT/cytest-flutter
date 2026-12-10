@@ -8,7 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.util.Log
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.ProxyConfig
@@ -52,6 +54,15 @@ class MainActivity : FlutterActivity() {
 
     /** 同一时刻只允许一个 Censys 抓取（WebView 很重，并发没有收益）。 */
     private var censysBusy = false
+
+    /**
+     * 本轮抓取里被 URL 白名单拦下的域（最多留 5 个）。
+     *
+     * 白名单是「防投毒」的必要代价，但拦错了会表现成「登录卡白屏」——
+     * 只有 logcat 里有痕迹，而用户在日志面板里看不到 logcat。把域带进超时文案，
+     * 这类失败才第一次变成可诊断的。
+     */
+    private val blockedHosts = linkedSetOf<String>()
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -472,6 +483,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         censysBusy = true
+        blockedHosts.clear()
         // WebView 必须在主线程创建
         mainHandler.post {
             val url = "https://platform.censys.io/api/search?q=" + Uri.encode(query)
@@ -510,10 +522,46 @@ class MainActivity : FlutterActivity() {
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
+            // 三方 cookie 保留为 true，是刻意取舍而不是疏忽：
+            // Censys 的登录是跨站 OAuth，accounts.google.com / github.com /
+            // login.microsoftonline.com 各自在自己的域上设 cookie，关掉三方
+            // cookie 会让「用 Google 账号登录 Censys」直接失败 —— 而登录正是
+            // 这个 WebView 存在的唯一理由。
+            // 风险面有限：cookie 的作用域仍是「设置它的那个域」，投毒页拿不到
+            // censys.io 的会话。真正的防线是下面的 URL 白名单 + Dart 侧解析前的
+            // JSON 形状校验，不是这个开关。
             setAcceptThirdPartyCookies(webView, true)
         }
-        webView.webViewClient = object : WebViewClient() {}
+        webView.webViewClient = object : WebViewClient() {
+            // 空实现等于放行一切导航。一旦页面跳转或被投毒，那份 HTML 的
+            // document.body.textContent 会被上层当 Censys JSON 解析，其中的
+            // host:port 随后被引擎真实探测 —— 等于拿用户设备当端口扫描器。
+            // 这里只放行抓取与登录必需的域，其余拦下。
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean {
+                val url = request.url
+                val scheme = url.scheme?.lowercase().orEmpty()
+                // about:blank / data: / blob: 是页面内部构造，不产生外部请求。
+                if (scheme == "about" || scheme == "data" || scheme == "blob") return false
+                val host = url.host?.lowercase().orEmpty()
+                if (isAllowedHost(host)) return false
+                // 拦截要有反馈：只有 Log.w 的话，用户看到的是「点了登录卡在白屏」，
+                // 日志面板也看不到原因（它在 Dart 侧，读不到 logcat）。
+                // 记下被拦的域，超时文案里带上，这样失败原因能直接被人看见。
+                if (host.isNotEmpty() && blockedHosts.size < 5) blockedHosts += host
+                Log.w(TAG, "blocked navigation: $url")
+                return true
+            }
+        }
         return webView
+    }
+
+    /** 抓取与登录流程需要的域；子域用 `.<suffix>` 后缀匹配放行。 */
+    private fun isAllowedHost(host: String): Boolean {
+        if (host.isEmpty()) return false
+        return ALLOWED_HOSTS.any { host == it || host.endsWith(".$it") }
     }
 
     /**
@@ -704,6 +752,10 @@ class MainActivity : FlutterActivity() {
         if (state.sawChallenge) {
             append("，一直停在人机验证页（Fastly 挑战未通过：出口 IP 或 WebView 指纹被拒）")
         }
+        if (blockedHosts.isNotEmpty()) {
+            append("，被 URL 白名单拦下的域：${blockedHosts.joinToString("、")}")
+            append("（登录流程可能需要它：把域加进 ALLOWED_HOSTS 再试）")
+        }
         if (state.lastPreview.isNotBlank()) append("，最后页面开头：${state.lastPreview}")
     }
 
@@ -727,6 +779,8 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        private const val TAG = "cytest"
+
         private const val REQUEST_PICK_TEXT = 4321
         private const val REQUEST_PICK_KEY = 4322
         private const val REQUEST_PICK_KEY_DIR = 4323
@@ -748,6 +802,32 @@ class MainActivity : FlutterActivity() {
         private const val PREVIEW_CHARS = 300
         private const val TIMEOUT_MS = 25_000L
         private const val CLEARANCE_COOKIE = "_fs_ch_st_"
+
+        /**
+         * 抓取与登录流程必需的主机。
+         *
+         * 白名单偏宽是刻意的取舍：漏掉任何一个 OAuth 中转域，登录流程就会在
+         * 中途被打断，而登录是这个 WebView 存在的唯一理由。所以这里的目标是
+         * 「降低被导航到投毒页的概率」，不是「严格隔离」—— 真正的输入校验在
+         * Dart 侧（解析前确认 JSON 形状，见 parseCsv / dominantAsn）。
+         */
+        private val ALLOWED_HOSTS = listOf(
+            "censys.io",
+            "accounts.google.com",
+            // OAuth 中转常落在下面这些域：漏一个，登录就会在中途被拦成白屏。
+            // 它们是「按后缀匹配」的，所以 google.com 一并覆盖 myaccount.google.com。
+            "google.com",
+            "googleusercontent.com",
+            "gstatic.com",
+            "github.com",
+            "githubusercontent.com",
+            "login.microsoftonline.com",
+            "microsoftonline.com",
+            "live.com",
+            // Fastly / Cloudflare 的人机验证与中转
+            "cloudflare.com",
+            "fastly.net",
+        )
 
         /** 与 Kotlin 版一致的 Android Chrome UA（不是桌面 UA：原生 WebView 用它反而更像真机）。 */
         private const val CENSYS_UA =
