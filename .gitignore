@@ -12,7 +12,11 @@ build/
 android/.gradle/
 android/local.properties
 android/app/release/
+# 签名口令与 keystore 路径：轮换后由 key.properties 提供（本机手写 / CI 从 secret 落盘）。
+# 现在就加上这条规则，是为了让轮换那一次提交不必同时改 .gitignore —— 少一个返工点。
+android/key.properties
 # 固定签名 keystore 需要入库（个人项目），见 build.gradle.kts 注释
+# ⚠️ 轮换完成后这一行必须删掉，否则 `git rm` 掉的 jks 会被重新加回来
 !android/app/cytest-release.jks
 
 # 原生二进制（由 scripts/fetch-assets.sh 或 CI 生成，不入库）
@@ -42,9 +46,10 @@ _*.json
 # golden 失败时自动生成的对比图，不入库
 test/failures/
 
-# 本地预览工具：依赖 Windows 中文字体，CI 上必然缺字体，不进库
+# golden 基线图不入库：它依赖 Windows 中文字体，CI 上必然对不上。
+# 但**测试文件本身要入库**（早期连同文件一起忽略过，代价是「新机 clone 连用例
+# 都没有」+「CI 的测试集合与本地不同，覆盖率口径错配」）。缺基线时用 skip 跳过。
 test/goldens/
-test/history_preview_test.dart
 
 # Windows 引擎二进制（用 tool/fetch_win_engine.sh 现取，不进仓库）
 windows/bin/
@@ -52,3 +57,16 @@ windows/bin/
 # CI/本地打包产物
 dist/
 zip.txt
+
+# 覆盖率产物（flutter test --coverage 生成；CI 里现跑现算，不入库）
+coverage/
+
+# 审查报告产物（每次审查新增一份，只增体积；且它是「某天的结论」，
+# 入库后会被当成现行事实）
+deliverables/
+
+# WorkBuddy AI 工作目录（只保留项目记忆，其余忽略）
+.workbuddy-ai/*
+!.workbuddy-ai/memory/
+.workbuddy-ai/memory/*
+!.workbuddy-ai/memory/MEMORY.md
