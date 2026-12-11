@@ -434,42 +434,51 @@ class _HomeTab extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    return _card(
-      context,
-      onTap: onTap,
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: theme.colorScheme.primary),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _titleStyle(context)),
-                const SizedBox(height: 4),
-                Text(subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _subStyle(context)),
-              ],
-            ),
-          ),
-          if (running)
-            Container(
-              width: 7,
-              height: 7,
-              margin: const EdgeInsets.only(right: 8),
-              decoration: BoxDecoration(
-                color: dark ? _C.liveDark : _C.live,
-                shape: BoxShape.circle,
+    return Semantics(
+      button: true,
+      // 文字由子节点提供，这里只补两件读屏看不见的事：
+      //   ① 「按钮」角色（InkWell 有手势但没有角色）；
+      //   ② 绿点表示的「正在运行」——它只是一个 7px 的圆，TalkBack 读不到。
+      // 有运行时用 label 覆盖子树，避免读成两遍同样的文字。
+      label: running ? '$title，$subtitle，正在运行' : null,
+      excludeSemantics: running,
+      child: _card(
+        context,
+        onTap: onTap,
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: theme.colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _titleStyle(context)),
+                  const SizedBox(height: 4),
+                  Text(subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _subStyle(context)),
+                ],
               ),
             ),
-          Icon(PhosphorIconsRegular.caretRight,
-              size: 16, color: theme.colorScheme.outline),
-        ],
+            if (running)
+              Container(
+                width: 7,
+                height: 7,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: dark ? _C.liveDark : _C.live,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            Icon(PhosphorIconsRegular.caretRight,
+                size: 16, color: theme.colorScheme.outline),
+          ],
+        ),
       ),
     );
   }

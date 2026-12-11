@@ -437,7 +437,7 @@ class _HistoryPageState extends State<HistoryPage> {
         child: _error != null
             ? _errorView(theme)
             : _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const GlassLoading(label: '读取记录中…')
                 : RefreshIndicator(
                     onRefresh: _reload,
                     child: ListView(

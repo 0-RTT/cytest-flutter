@@ -346,13 +346,26 @@ class _RunLogCardState extends State<_RunLogCard> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
+    // 只订阅这个面板真正用得上的 5 个值：日志长度、是否在跑、进度三件套。
+    // 整页 `watch<AppState>()` 会让抓取状态、链路测速结果等无关通知也重建
+    // 日志面板 + 进度条 + RepaintBoundary 里的整棵子树。
+    // `logs` 是原地追加的 List，所以用「长度」参与比较、列表本身照旧传下去。
+    final (_, logs, running, cur, total, stage, lastError) = context
+        .select<AppState, (int, List<String>, bool, int, int, String, String?)>(
+      (s) => (
+        s.logs.length,
+        s.logs,
+        s.running,
+        s.progressCur,
+        s.progressTotal,
+        s.progressStage,
+        s.lastError
+      ),
+    );
     final theme = Theme.of(context);
-    _maybeAutoScroll(state.logs.length);
+    _maybeAutoScroll(logs.length);
 
-    final pct = state.progressTotal > 0
-        ? (state.progressCur / state.progressTotal).clamp(0.0, 1.0)
-        : 0.0;
+    final pct = total > 0 ? (cur / total).clamp(0.0, 1.0) : 0.0;
 
     return RepaintBoundary(
       child: Column(
@@ -362,21 +375,19 @@ class _RunLogCardState extends State<_RunLogCard> {
             child: LogPanel(
               key: const ValueKey('test_page_log_card'),
               title: '日志',
-              lines: state.logs,
-              running: state.running,
+              lines: logs,
+              running: running,
               scrollController: widget.scrollController,
               onJumpToLatest: widget.onJumpToLatest,
               onCopy: widget.onCopy,
               // 进度条并入日志卡片：进度与明细是同一件事的两种表达。
               progress: pct,
-              progressLabel: state.progressTotal > 0
-                  ? '${state.progressCur} / ${state.progressTotal}'
-                  : null,
+              progressLabel: total > 0 ? '$cur / $total' : null,
             ),
           ),
-          if (state.lastError != null) ...[
+          if (lastError != null) ...[
             const SizedBox(height: 8),
-            Text(state.lastError!,
+            Text(lastError,
                 style: TextStyle(color: theme.colorScheme.error, fontSize: 12)),
           ],
         ],
@@ -455,7 +466,7 @@ class _RecordPickerSheetState extends State<_RecordPickerSheet> {
         builder: (context, snapshot) {
           final Widget body;
           if (snapshot.connectionState != ConnectionState.done) {
-            body = const Center(child: CircularProgressIndicator());
+            body = const GlassLoading(label: '读取记录中…');
           } else if (snapshot.hasError) {
             body = Center(
               child: Padding(

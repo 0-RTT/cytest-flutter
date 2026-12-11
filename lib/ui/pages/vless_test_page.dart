@@ -551,9 +551,12 @@ class _LogSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // `logs` 是原地追加的 List，`select` 比较的是引用、永远不变，所以这里
-    // 直接 watch：它的子树只有日志面板本身，代价就是「该重画的只有它」。
-    final state = context.watch<AppState>();
+    // `logs` 是原地追加的 List，直接 `select(s.logs)` 比引用永远不变 ——
+    // 所以订阅 `(长度, 列表)` 这个 record：长度一变就重建，而列表引用恒定，
+    // 于是「结果落定 / 阶段切换」这类无关通知不会再拖这个面板重画。
+    final (_, logs) = context.select<AppState, (int, List<String>)>(
+      (s) => (s.logs.length, s.logs),
+    );
     // 自动滚动必须由「日志驱动的重建」触发：页面已经不再因日志重建，
     // 放在页面 build 里会永远等不到下一次滚动。
     onAutoScroll();
@@ -563,7 +566,7 @@ class _LogSection extends StatelessWidget {
         child: LogPanel(
           key: const ValueKey('vless_test_log_card'),
           title: '测速日志',
-          lines: state.logs,
+          lines: logs,
           running: running,
           emptyText: '尚未开始测试',
           scrollController: scrollController,

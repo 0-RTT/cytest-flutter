@@ -444,3 +444,48 @@ class GlassActionButton extends StatelessWidget {
     );
   }
 }
+
+/// 加载态占位：默认转圈，**系统开启「减弱动态效果」时就不转**。
+///
+/// 为什么需要它：不定进度环（`CircularProgressIndicator()` 不给 `value`）是
+/// 60fps 持续重绘 —— 本项目历史上就有一个「不给 value 的转圈」把测试进程
+/// 从 9.7s 拖到 250s（见项目记忆里的三处无限重绘）。它只在加载态出现，但记录页
+/// 每次 `_reload` 都会走这条路，在软光栅/省电模式下代价是实打实的。
+///
+/// 关掉动画后仍然保留文字：用户得知道「在等什么」，而不是看到一片空白。
+class GlassLoading extends StatelessWidget {
+  const GlassLoading({super.key, this.label = '读取中…', this.size = 24});
+
+  final String label;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // 用 maybeOf 而不是 disableAnimationsOf：本组件在测试里也可能被挂到
+    // 没有 MediaQuery 的树上，那时应当按「正常动画」处理而不是抛异常。
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!reduceMotion) ...[
+            SizedBox(
+              width: size,
+              height: size,
+              child: const CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

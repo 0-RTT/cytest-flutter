@@ -346,7 +346,10 @@ class _FetchPageState extends State<FetchPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hasLine = context.watch<AppState>().settings.vlessLinks.isNotEmpty;
+    // 只订阅「有没有线路」这一个布尔值：抓取页会随日志/进度通知频繁回到 build，
+    // 整页 watch 会让 AppBar、提示卡、按钮每次都重建。
+    final hasLine =
+        context.select<AppState, bool>((s) => s.settings.vlessLinks.isNotEmpty);
 
     return Scaffold(
       appBar: GlassAppBar(
@@ -434,7 +437,13 @@ class _FetchPageState extends State<FetchPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Row(
+                    // 用 Wrap 而不是 Row：2.0x 字号下这两颗按钮的固有宽度会超过
+                    // 360dp 屏宽（实测溢出 53px），Row 只能截断，Wrap 会自动换行。
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         TextButton(
                           onPressed: () => setState(() {
@@ -443,7 +452,6 @@ class _FetchPageState extends State<FetchPage> {
                           }),
                           child: const Text('恢复默认'),
                         ),
-                        const Spacer(),
                         FilledButton.tonal(
                           onPressed: _payload == null ? null : _import,
                           child: const Text('导入到本地测试'),

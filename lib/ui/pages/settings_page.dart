@@ -709,8 +709,12 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     _theme = theme;
-    final state = context.watch<AppState>();
-    final s = state.settings;
+    // 值级订阅：整页只关心「设置对象」与「是否还在 boot」。
+    // 之前是 `watch<AppState>()`，意味着每一条日志/每个进度变化（1Hz）都会把
+    // 16 个输入框所在的整棵树重建一遍 —— 这一页是全网最重的页面。
+    final (booting, s) = context.select<AppState, (bool, AppSettings)>(
+      (st) => (st.booting, st.settings),
+    );
 
     return Scaffold(
       appBar: const GlassAppBar(
@@ -724,7 +728,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
             children: [
-              if (state.booting) _bootingNotice(theme),
+              if (booting) _bootingNotice(theme),
               _sectionHeader(theme, '线路与代理'),
               _card([
                 _row(
@@ -1044,50 +1048,65 @@ class _SettingsPageState extends State<SettingsPage> {
   List<String> _lines(String text) =>
       text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
-  Widget _proxyIpsActions() {
-    final count = context.watch<AppState>().settings.proxyIps.length;
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: (_theme ?? ThemeData.light()).colorScheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            'proxyip $count 条',
-            style: (_theme ?? ThemeData.light()).textTheme.labelSmall?.copyWith(
+  /// 弹层里的 proxyip 计数行。
+  ///
+  /// 为什么用 `Builder` 包一层：本方法是在 `showModalBottomSheet` 的 `builder`
+  /// 里被调用的，那里的 context 不在任何 widget 的 build 栈上 —— 直接
+  /// `context.select` 会断言失败（实测：「Tried to use context.select outside
+  /// of the build method of a widget」）。Builder 提供一个真正的 build context，
+  /// 同时保住「只订阅 count」这一点，而不是退回整页 watch。
+  Widget _proxyIpsActions() => Builder(
+        builder: (context) {
+          final count =
+              context.select<AppState, int>((s) => s.settings.proxyIps.length);
+          return Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
                   color: (_theme ?? ThemeData.light())
                       .colorScheme
-                      .onSecondaryContainer,
+                      .secondaryContainer,
+                  borderRadius: BorderRadius.circular(6),
                 ),
-          ),
-        ),
-        const Spacer(),
-        TextButton.icon(
-          onPressed: _importProxyIps,
-          icon: const Icon(PhosphorIconsRegular.file, size: 16),
-          label: const Text('加载文件'),
-          style: TextButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-        ),
-        IconButton(
-          onPressed: count == 0 ? null : _clearProxyIps,
-          tooltip: '清空 proxyip',
-          icon: const Icon(PhosphorIconsRegular.trash, size: 18),
-          visualDensity: VisualDensity.compact,
-          // 清空 proxyip 是破坏性操作，点击目标不能压到 34：单手点会误触
-          // 旁边的「加载文件」。44 是 Material 的最小触摸目标。
-          style: IconButton.styleFrom(
-            minimumSize: const Size(44, 44),
-            padding: EdgeInsets.zero,
-          ),
-        ),
-      ],
-    );
-  }
+                child: Text(
+                  'proxyip $count 条',
+                  style: (_theme ?? ThemeData.light())
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(
+                        color: (_theme ?? ThemeData.light())
+                            .colorScheme
+                            .onSecondaryContainer,
+                      ),
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _importProxyIps,
+                icon: const Icon(PhosphorIconsRegular.file, size: 16),
+                label: const Text('加载文件'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+              IconButton(
+                onPressed: count == 0 ? null : _clearProxyIps,
+                tooltip: '清空 proxyip',
+                icon: const Icon(PhosphorIconsRegular.trash, size: 18),
+                visualDensity: VisualDensity.compact,
+                // 清空 proxyip 是破坏性操作，点击目标不能压到 34：单手点会误触
+                // 旁边的「加载文件」。44 是 Material 的最小触摸目标。
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+            ],
+          );
+        },
+      );
 
   /// 导入 proxyip 文件（4 列 CSV 或每行 ip:port），只显示条目数、不展示内容。
   Future<void> _importProxyIps() async {

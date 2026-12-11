@@ -293,9 +293,19 @@ class _PublishPageState extends State<PublishPage> {
                           Icon(PhosphorIconsRegular.link,
                               size: 17, color: theme.colorScheme.primary),
                           const SizedBox(width: 8),
-                          Text('vless 模板', style: theme.textTheme.titleSmall),
-                          const Spacer(),
+                          // 标题用 Expanded + 省略号：2.0x 下它和右侧计数都会变宽，
+                          // 原来靠 Spacer 撑开，溢出 66px（实测）。计数保持自然宽度
+                          // （它很短，且被截断后没有意义）。
+                          Expanded(
+                            child: Text('vless 模板',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall),
+                          ),
+                          const SizedBox(width: 8),
                           Text('${widget.targets.length} 个节点',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelSmall),
                         ],
                       ),
@@ -383,7 +393,7 @@ class _PublishPageState extends State<PublishPage> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '写入 ${_pathOf(context.watch<AppState>())}',
+                              '写入 ${context.select<AppState, String>(_pathOf)}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

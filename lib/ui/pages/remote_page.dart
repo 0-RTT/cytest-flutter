@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/paths.dart';
+import '../../core/settings.dart' show AppSettings;
 import '../../data/candidates.dart';
 import '../../data/history.dart';
 import '../../data/remote.dart';
@@ -172,7 +173,8 @@ class _RemotePageState extends State<RemotePage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final s = context.watch<AppState>().settings;
+    // 远程页只需要设置对象；watch 整页会在每次日志通知时重建整棵树。
+    final s = context.select<AppState, AppSettings>((st) => st.settings);
 
     return Scaffold(
       appBar: const GlassAppBar(title: '远程执行'),
@@ -482,7 +484,7 @@ class _DataPickerSheetState extends State<_DataPickerSheet> {
         builder: (context, snapshot) {
           final Widget body;
           if (snapshot.connectionState != ConnectionState.done) {
-            body = const Center(child: CircularProgressIndicator());
+            body = const GlassLoading(label: '读取记录中…');
           } else if (snapshot.hasError) {
             body = Center(
               child: Padding(

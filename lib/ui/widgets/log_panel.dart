@@ -122,6 +122,12 @@ class LogPanel extends StatelessWidget {
                     tooltip: '跳到最新',
                     icon: const Icon(PhosphorIconsRegular.arrowDown, size: 18),
                     visualDensity: VisualDensity.compact,
+                    // 视觉上紧凑，但触摸目标不能跟着缩到 34：日志卡顶栏两个图标
+                    // 相邻 4px，单手点会误触另一个。44 是 Material 的下限。
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      padding: EdgeInsets.zero,
+                    ),
                   ),
                 IconButton(
                   onPressed: lines.isEmpty
@@ -132,6 +138,10 @@ class LogPanel extends StatelessWidget {
                   tooltip: copyTooltip,
                   icon: const Icon(PhosphorIconsRegular.copy, size: 18),
                   visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    padding: EdgeInsets.zero,
+                  ),
                 ),
               ],
             ),
