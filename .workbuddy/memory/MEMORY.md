@@ -15,7 +15,8 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 - **单一版本源 = pubspec 的 `version: x.y.z+n`**；CI 从它取 name/number 并断言与 tag 一致。改版本只改这一行。
 - CI 只监听 `v*` tag；一个 tag 出 APK + Windows 安装包 + zip。push main 只跑闸门。
-- 基线 v1.0.86：APK 27.8 / 安装包 24.4 / zip 33.2 MiB；签名指纹未变（可覆盖安装）。
+- 基线 v1.0.87：APK 27.8 MiB。**签名已于 2026-12-11 轮换**（新指纹 `54aa5e40…76ff6ec860`），
+  与 v1.0.86 及更早版本**不能覆盖安装**，存量安装须卸载重装。
 - 推送前必跑 `tool/precheck.sh`（版本源→format→analyze→test→覆盖率 65%→备份策略）；tag 后必须等 CI success 才收尾。
 
 ## 2. 工作方式（用户要求）
@@ -37,7 +38,9 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 ## 4. 门禁（v1.0.85 建，别改坏）
 
 - **合并清单根目录是 `build/app/intermediates`**（buildDir 重定向到 `<repo>/build/<module>`）；不能用 `*merged*`（AGP 9 出 `packaged_manifests`），用 `*release*`。
-- 签名断言钉死 `EXPECTED_SHA256=3e99c62a…84a5a2`（keytool 实测），**轮换后必须同步改**。
+- 签名断言钉死 `EXPECTED_SHA256=54aa5e40…ff6ec860`（新证书，keytool 实测）；再轮换必须同批改。
+- 签名材料只在 `android/key.properties`（gitignore）+ CI secret `ANDROID_KEYSTORE_BUNDLE`；
+  源码与仓库里**没有** jks、也没有口令，门禁按 error 拦回退。
 - apksigner 前缀随版本变：v37 是 `V2 Signer: certificate SHA-256 digest:`，老版 `Signer #1`。只匹配 `.*certificate SHA-256 digest:`。
 - jks 有**两处反忽略**（根 .gitignore 与 android/.gitignore），finalize 必须都清 + `check-ignore -q` 自证。
 - `check-ignore -q` 才是「是否被忽略」（0=被忽略）；`-v` 是「是否有 pattern 命中」，用它判绿会恒绿。对已跟踪文件恒返回 1 → 配 `--no-index` 才能提前预验。
@@ -71,6 +74,7 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 ## 8. 遗留
 
-1. 签名轮换未执行（jks + 明文口令仍在库，门禁只 warning）：旧 key 发通知版 → rotate → secret 与 EXPECTED_SHA256 同批改 → finalize。
+1. 旧 key 与口令永久留在 git 历史（`git show` 可取回），但已作废：新签名版已发布，旧 key 签的包
+   仍能覆盖**未重装**的旧安装 —— 只剩这一个残余风险，无法从代码侧关闭。
 2. 设置「切走就丢」依赖 `AppLifecycleListener`，设置页常驻不 dispose → 必须真机验。
 4. 上帝对象拆分顺序：`LinkResultTable` → `ProxyIpStore` → `LogBus` → 最后 `ProbeScheduler`。
