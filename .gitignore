@@ -17,7 +17,6 @@ android/app/release/
 android/key.properties
 # 固定签名 keystore 需要入库（个人项目），见 build.gradle.kts 注释
 # ⚠️ 轮换完成后这一行必须删掉，否则 `git rm` 掉的 jks 会被重新加回来
-!android/app/cytest-release.jks
 
 # 原生二进制（由 scripts/fetch-assets.sh 或 CI 生成，不入库）
 assets/pipeline

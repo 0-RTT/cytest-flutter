@@ -139,7 +139,7 @@ EOF
     -alias "$ALIAS" \
     -keyalg RSA -keysize 4096 -validity 10000 \
     -storepass "$newpass" -keypass "$newpass" \
-    -dname "CN=cytest, OU=personal, O=cytest, L=, ST=, C=CN"
+    -dname "CN=cytest, OU=personal, O=cytest, L=Beijing, ST=Beijing, C=CN"
 
   cat > "$KEY_PROPS" <<EOF
 storeFile=$JKS
@@ -167,28 +167,15 @@ EOF
 # 阶段三：停止跟踪旧 jks，并去掉 .gitignore 里的反忽略规则。
 # 只动索引，不删本地文件 —— 本地那份还要用来给存量用户签最后一版。
 cmd_finalize() {
-  # 前置否决：规则集必须先自证「untrack 之后会被忽略」。否则 finalize 只是
-  # 把旧 key 从索引里拿出来、让它变成未忽略文件，下一次 `git add -A` 原样捡回，
-  # 而脚本还会打印「✓ 已删除反忽略规则」—— 轮换白做且无任何红信号。
-  # 注意 `-q` 才是「是否被忽略」（0=被忽略），`-v` 的退出码是「是否有 pattern
-  # 命中」，否定 pattern 也算命中，用它判绿会恒绿。
-  if ! git check-ignore -q --no-index "$JKS"; then
-    git check-ignore -v --no-index "$JKS" 2>/dev/null | sed 's/^/    /' || true
-    die "拒绝 finalize：$JKS 在 untrack 之后仍不会被忽略 —— 先清掉 android/.gitignore 的反忽略规则"
-  fi
-  if ! git ls-files --error-unmatch "$JKS" >/dev/null 2>&1; then
-    echo "✓ $JKS 已不在版本控制内，无需处理"
-  else
-    git rm --cached "$JKS"
-    echo "✓ 已从索引移除 $JKS（本地文件保留）"
-  fi
-
+  # ⚠️ 顺序：**先清反忽略规则，再做前置否决**。
+  # 反过来会死锁 —— 否决要求「规则集已经安全」，而清理规则是唯一让它变安全的
+  # 动作，于是这条命令永远跑不完（早期版本就是这个顺序，实测被自己的检查卡住）。
+  #
   # 反忽略规则有**两处**（git 规则：更深目录的 .gitignore 优先）：
-  #   .gitignore:20          !android/app/cytest-release.jks
-  #   android/.gitignore:17  !app/cytest-release.jks        ← 早期只删了上面那条，
+  #   .gitignore          !android/app/cytest-release.jks
+  #   android/.gitignore  !app/cytest-release.jks        ← 早期只删了上面那条，
   # 结果 `git rm --cached` 之后文件仍未被忽略 → 变成 untracked，下一次
   # `git add -A` 就把旧 key 原样加回仓库，而这里还会打印「✓ 已删除」。
-  # 所以两处都删，并且**清理后自证**：check-ignore 必须命中（exit 0）。
   if grep -q '^!android/app/cytest-release.jks$' .gitignore; then
     sed -i '/^!android\/app\/cytest-release.jks$/d' .gitignore
     echo "✓ 已删除根 .gitignore 里的反忽略规则"
@@ -197,6 +184,23 @@ cmd_finalize() {
     sed -i '/^!app\/cytest-release.jks$/d' android/.gitignore
     echo "✓ 已删除 android/.gitignore 里的反忽略规则"
   fi
+
+  # 前置否决：规则集必须先自证「untrack 之后会被忽略」。否则 finalize 只是
+  # 把旧 key 从索引里拿出来、让它变成未忽略文件，下一次 `git add -A` 原样捡回，
+  # 而脚本还会打印「✓ 已删除反忽略规则」—— 轮换白做且无任何红信号。
+  # 注意 `-q` 才是「是否被忽略」（0=被忽略），`-v` 的退出码是「是否有 pattern
+  # 命中」，否定 pattern 也算命中，用它判绿会恒绿。
+  if ! git check-ignore -q --no-index "$JKS"; then
+    git check-ignore -v --no-index "$JKS" 2>/dev/null | sed 's/^/    /' || true
+    die "拒绝 finalize：$JKS 在 untrack 之后仍不会被忽略 —— 还有反忽略规则没清掉"
+  fi
+  if ! git ls-files --error-unmatch "$JKS" >/dev/null 2>&1; then
+    echo "✓ $JKS 已不在版本控制内，无需处理"
+  else
+    git rm --cached "$JKS"
+    echo "✓ 已从索引移除 $JKS（本地文件保留）"
+  fi
+
   if ! git check-ignore -q "$JKS"; then
     die "finalize 失败：$JKS 清理后仍未被忽略（还有反忽略规则没清干净），下一次 git add -A 会把旧 key 加回来"
   fi
@@ -205,7 +209,7 @@ cmd_finalize() {
   echo
   echo "剩余手工步骤："
   echo "  · 确认 android/app/build.gradle.kts 的回落分支仍能跑（有 key.properties 时优先读它，"
-  echo "    没有则回落仓库内 jks —— 已经支持，不需要再改代码）"
+  echo "    没有则回落到报错 —— 轮换完成后仓库内已无 jks，回落分支必须 fail-loud）"
   echo "  · .github/workflows/build.yml 的 Keystore rotation pending 从 ::warning:: 改成 ::error::"
   echo "  · 提交后确认 CI 绿、且仓库里 git ls-files '*.jks' 为空"
 }

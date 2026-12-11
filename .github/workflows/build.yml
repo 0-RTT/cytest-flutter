@@ -267,8 +267,9 @@ jobs:
       # 所以 CI 必须自己从 secret 里还原，否则 Gradle 在**配置阶段**就失败
       #（storeFile 指向不存在的文件），报错看起来像签名问题、实际是缺材料。
       #
-      # 现在 secret 还没建（轮换尚未开始）：此时只要仓库内仍有 jks 就放行并
-      # 警告，保证这批发版能出去；轮换一旦 finalize，这条警告会变成硬失败。
+      # 轮换已于 2026-12-11 完成（secret 已写入、jks 已移出版本控制、源码里已无
+      # 明文口令），所以这里**没有回落分支**：secret 缺失就是硬失败，报错直接
+      # 指向补 secret 的位置，而不是让人去猜「是不是签名坏了」。
       - name: Materialize keystore
         if: env.RELEASE_REF == 'true'
         env:
@@ -277,11 +278,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${BUNDLE:-}" ]; then
-            if [ -f android/app/cytest-release.jks ]; then
-              echo '::warning title=轮换尚未开始::ANDROID_KEYSTORE_BUNDLE 为空，沿用仓库内 jks（轮换后必须补这个 secret）'
-              exit 0
-            fi
-            echo '::error title=缺少 keystore::仓库内无 jks 且 secret 为空 —— 构建必然在配置阶段失败'
+            echo '::error title=缺少 keystore secret::ANDROID_KEYSTORE_BUNDLE 为空。轮换已完成，仓库内已无 jks、也没有回落路径 —— 去 Settings → Secrets and variables → Actions 补它'
             exit 1
           fi
           printf '%s' "$BUNDLE" | base64 -d > "$RUNNER_TEMP/ks.tgz"
@@ -430,23 +427,17 @@ jobs:
 
           echo '✓ 源清单 allowBackup=false + fullBackupContent=false + dataExtractionRules=@xml/data_extraction_rules'
 
-      - name: Keystore rotation pending
-        # ⚠️ 本步现在只出 warning，不出 error —— 这是**有意为之**，不是遗漏。
+      - name: Keystore must stay out of the repo
+        # 轮换已于 2026-12-11 完成，本步从「提醒」升级为**硬门禁**：jks 一旦回到
+        # 版本控制、或口令再次以明文写进源码，CI 立刻红。
         #
-        # 轮换签名密钥被推迟了：必须先发一版「用旧 key 签的通知版」，否则存量
-        # 用户没有任何渠道被告知要卸载重装（App 无版本检查机制），旧 key 的
-        # 覆盖安装能力就永远关不掉。在这个前提下把本步写成 error 会让 CI 立刻
-        # 变红、把发版卡死。
-        #
-        # ⚠️ 轮换落地时，把下面两处 `::warning` 改成 `::error` 即可 ——
-        #    这是本文件里唯一需要人工改动的地方。
-        #
-        # 为什么必须留这条：密钥与口令已经进了 git 历史，从 HEAD 删掉不等于撤销
-        # （`git show <commit>:android/app/cytest-release.jks` 仍能取回），所以
-        # 这件事不能靠「记得做」，得靠门禁一直提醒。
+        # 为什么必须留这条：旧密钥与口令已经永久留在 git 历史里
+        # （`git show <commit>:android/app/cytest-release.jks` 仍能取回），
+        # 「记得别提交」不是防线，门禁才是。同理，任何试图把 key.properties
+        # 或 jks 加回仓库的改动都会在这里被拦住。
         #
         # 本地复现：
-        #   git ls-files | grep '\.jks$'
+        #   git ls-files '*.jks'
         #   grep -nE 'storePassword *= *"' android/app/build.gradle.kts
         shell: bash
         run: |
@@ -462,11 +453,11 @@ jobs:
           # 用命令替换而不是 `git ls-files | grep -q`：pipefail 下 grep -q 提前
           # 关管道会给 git 一个 SIGPIPE，仓库变大后会变成假绿/假红。
           if [ -n "$(git ls-files '*.jks')" ]; then
-            echo '::warning title=签名密钥仍在仓库::git ls-files 命中 .jks —— 任何人 clone 后可签出可覆盖安装的包。轮换完成后本步应升级为 error'
+            echo '::error title=签名密钥又在仓库里了::git ls-files 命中 .jks —— 任何人 clone 后可签出可覆盖安装的包'
             hit=1
           fi
           if grep -qE 'storePassword *= *"' android/app/build.gradle.kts; then
-            echo '::warning title=口令明文仍在仓库::build.gradle.kts 内联 storePassword，且已留在 git 历史。轮换完成后本步应升级为 error'
+            echo '::error title=口令明文又回到仓库::build.gradle.kts 内联 storePassword'
             hit=1
           fi
           if [ "$hit" -eq 1 ]; then
@@ -578,7 +569,8 @@ jobs:
       #（中文 Windows 是「所有者:」），按字段名 grep 的门禁会在别人机器上静默失效。
       # apksigner 的本地化只发生在 JDK 异常层，stdout 是硬编码英文。
       #
-      # 轮换签名密钥时：把下面的 EXPECTED_SHA256 换成新证书的值（来源写进提交信息）。
+      # 已于 2026-12-11 完成轮换：常量取自新 keystore（keytool -list -v 实测）。
+      # 再轮换时换这个常量，并把新值来源写进提交信息。
       - name: Signing assertion
         if: env.RELEASE_REF == 'true'
         shell: bash
@@ -611,7 +603,7 @@ jobs:
           fi
           printf '%s\n' "$OUT"
 
-          EXPECTED_SHA256=3e99c62a2207aa15f9807be37696ef3065317bb5ce2cde83d638a37b2784a5a2
+          EXPECTED_SHA256=54aa5e40c85b39a37e4cf82180b3c8f9447f22eea1bb63c01607cf76ff6ec860
           # awk 收第一行而不是 head -1：pipefail 下 head 提前关管道会给上游 SIGPIPE。
           #
           # 前缀必须匹配 `.*certificate SHA-256 digest:` 而不是钉死 `Signer #1`：

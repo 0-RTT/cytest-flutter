@@ -42,40 +42,55 @@ android {
 
     signingConfigs {
         create("release") {
-            // 固定签名：本地与 CI 必须一致，否则覆盖安装会报「与已安装应用签名不同」
-            // 个人项目，keystore 随仓库分发；若将来公开分发请改用 secrets 注入
+            // 签名材料只在 android/key.properties 里（该文件被 .gitignore 覆盖，
+            // 仓库里既没有 jks 也没有口令）：
+            //   · 本地：tool/rotate-keystore.sh 生成 / dist/keystore 里有一份
+            //   · CI：Materialize keystore 一步从 ANDROID_KEYSTORE_BUNDLE 还原
             //
-            // key.properties 存在时优先读它 —— 这是签名轮换的落点：
-            // `tool/rotate-keystore.sh finalize` 会把 jks 移出版本控制、把新口令
-            // 写进 android/key.properties（该文件已被 android/.gitignore 覆盖）。
-            // 如果这里不读它，finalize 之后 release 构建会在**配置阶段**报
-            // 「keystore not found」—— 那是构建直接失败，但看起来像签名错误。
-            //
-            // 没有 key.properties 时回落到仓库内 jks + 旧口令：这样「用旧 key
-            // 签最后一批通知版」那一步仍然跑得通（轮换前必须先发那一版）。
+            // **不做回落**：轮换前这里有一条「读不到就回落仓库内 jks + 旧口令」的
+            // 分支，轮换完成后仓库里已经没有 jks 了，回落只会变成两种坏结果之一
+            // ——要么构建在配置阶段莫名报 keystore not found，要么悄悄用了别的
+            // 签名（然后被 CI 的 Signing assertion 拦下，白烧一轮）。直接 fail-loud。
             val keyPropsFile = rootProject.file("key.properties")
-            if (keyPropsFile.exists()) {
-                val props = Properties()
-                // 显式标注 it 的类型：Properties.load 有 InputStream / Reader 两个
-                // 重载，让编译器自己推会报 "Cannot infer type for type parameter R"。
-                keyPropsFile.inputStream().use { input: java.io.InputStream ->
-                    props.load(input)
-                }
-                storeFile = file(props.getProperty("storeFile") ?: "cytest-release.jks")
-                storePassword = props.getProperty("storePassword")
-                keyAlias = props.getProperty("keyAlias") ?: "cytest"
-                keyPassword = props.getProperty("keyPassword")
-            } else {
-                // ⚠️ 这条回落看着像 fail-open，但它不是：CI 的 `Signing assertion`
-                // 把证书 SHA-256 钉成了常量（.github/workflows/build.yml），
-                // 回落产出的包会被那道断言拦下。**两者必须同时存在** ——
-                // 删回落 → 旧 key 的「通知版」发不出来；删断言 → 回落就真成了
-                // 「换把 key 也能过」。别把其中任何一半当冗余删掉。
-                storeFile = file("cytest-release.jks")
-                storePassword = "cytest123"
-                keyAlias = "cytest"
-                keyPassword = "cytest123"
+            if (!keyPropsFile.exists()) {
+                error(
+                    "缺少 android/key.properties：CI 由 ANDROID_KEYSTORE_BUNDLE secret 还原，" +
+                        "本地请跑 `bash tool/rotate-keystore.sh status` 确认，或从 dist/keystore 拷一份",
+                )
             }
+            val props = Properties()
+            // 显式标注 lambda 参数类型：Properties.load 有 InputStream / Reader
+            // 两个重载，让编译器自己推会报 "Cannot infer type for type parameter R"。
+            keyPropsFile.inputStream().use { input: java.io.InputStream ->
+                props.load(input)
+            }
+            val declared = props.getProperty("storeFile") ?: "cytest-release.jks"
+            // storeFile 的相对基准有三套可能，必须都试：
+            //   · app 模块  → android/app/  (file())
+            //   · android 模块 → android/   (rootProject.file())
+            //   · 仓库根     → 项目根        (rootProject.parentFile)
+            // 脚本与 CI 的 key.properties 里写的是**仓库相对**路径
+            // （android/app/cytest-release.jks），直接用 `file()` 会拼成
+            // android/app/android/app/… 而报「keystore 不存在」——本地实测踩过。
+            val candidates = listOfNotNull(
+                file(declared),
+                rootProject.file(declared),
+                if (declared.startsWith("android/")) {
+                    rootProject.file(declared.removePrefix("android/"))
+                } else {
+                    null
+                },
+                // Project 没有 parentFile；仓库根 = android 模块目录的父目录
+                rootProject.projectDir.parentFile?.resolve(declared),
+            )
+            storeFile = candidates.firstOrNull { it.exists() }
+                ?: error(
+                    "keystore 不存在：key.properties 里 storeFile=$declared，" +
+                        "已试过 app 模块 / android 模块 / 仓库根三种基准",
+                )
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias") ?: "cytest"
+            keyPassword = props.getProperty("keyPassword")
         }
     }
 
