@@ -15,20 +15,19 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 - **单一版本源 = pubspec 的 `version: x.y.z+n`**；CI 从它取 name/number 并断言与 tag 一致。改版本只改这一行。
 - CI 只监听 `v*` tag；一个 tag 出 APK + Windows 安装包 + zip。push main 只跑闸门。
-- 基线 v1.0.87：APK 27.8 MiB。**签名已于 2026-12-11 轮换**（新指纹 `54aa5e40…76ff6ec860`），
+- 基线 v1.0.88：APK 27.8 MiB。**签名已于 2026-12-11 轮换**（新指纹 `54aa5e40…76ff6ec860`），
   与 v1.0.86 及更早版本**不能覆盖安装**，存量安装须卸载重装。
 - 推送前必跑 `tool/precheck.sh`（版本源→format→analyze→test→覆盖率 65%→备份策略）；tag 后必须等 CI success 才收尾。
 
 ## 2. 工作方式（用户要求）
 
 - 小 bug：改 → 只对改动文件 analyze → 提交 → 推 CI。不建团队、不跑全量、不冻结 md5。
-- 数据会丢/并发/持久化/删除，才额外加独立验证。
 - 用户原话没提的需求不加。禁止两个 agent 并行改同一批文件。
 - 验收：无命令不算通过、断言机器可判、成败都留证。
 
 ## 3. 环境
 
-- 工具链 `C:\cytest-toolchain`（`source toolchain.sh`）。`FLUTTER_STORAGE_BASE_URL` 必须 flutter-io.cn；JDK 用 Android Studio JBR 21。
+- 工具链 `C:\cytest-toolchain`（`source toolchain.sh`；JDK 用 Android Studio JBR 21）。
 - AGP 9.3.1 + Gradle 9.5.0 + Kotlin 2.4.20 + compileSdk 37 / Dart 3.14。
 - `flutter_inappwebview 6.1.5` 不兼容 AGP 9 → vendor 到 `packages/`。
 - 原生二进制走 `jniLibs/arm64-v8a/lib*.so` + `useLegacyPackaging=true`；CI 里 xray 要 `unzip -d /tmp` 再 mv。
@@ -69,6 +68,11 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 - `dart format`（3.14 新格式化器）一次性改 43 文件；format 闸门与 CI 必须同版本。
 - 测试里判「某页是否出现」不能拿页面标题/导航同名文案（底部导航也有「设置」），
   要用该页独有内容；同理 `skip:` 会让用例在 CI 不执行、覆盖率口径随之漂移。
+- `context.select` **不能在 `showModalBottomSheet` 的 builder 里用**（那个 context 不在
+  build 栈上，provider 直接断言）；包一层 `Builder` 即可，别退回整页 watch。
+- 系统字号 2.0x 实测溢出两处（抓取页 53px / 推送页 66px）：`Row` + `Spacer` + 两个
+  会随字号变宽的按钮/文字必定爆，改 `Wrap` 或 `Expanded` + 省略号。守卫用例见
+  `test/text_scale_test.dart`（判 `takeException()`，不匹配文案）。
 - 只信报告会翻车：一律 grep/`git show` 复核。
 - 本机「没网」先看 v2rayN 10808；`Platform.isWindows` 要排除测试进程（`FLUTTER_TEST`）。
 
