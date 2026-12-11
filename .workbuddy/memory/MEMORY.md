@@ -15,7 +15,7 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 - **单一版本源 = pubspec 的 `version: x.y.z+n`**；CI 从它取 name/number 并断言与 tag 一致。改版本只改这一行。
 - CI 只监听 `v*` tag；一个 tag 出 APK + Windows 安装包 + zip。push main 只跑闸门。
-- 基线 v1.0.85：APK 27.83 / 安装包 24.38 / zip 33.24 MiB。
+- 基线 v1.0.86：APK 27.8 / 安装包 24.4 / zip 33.2 MiB；签名指纹未变（可覆盖安装）。
 - 推送前必跑 `tool/precheck.sh`（版本源→format→analyze→test→覆盖率 65%→备份策略）；tag 后必须等 CI success 才收尾。
 
 ## 2. 工作方式（用户要求）
@@ -64,6 +64,8 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 - **windows-latest（2026-12 起）bash 无 unzip**，flutter-action 解包 exit 127；Git usr/bin 也没有 → `choco install unzip`。
 - golden 测试要入库、**只跳过像素比对不跳过用例**（`skip:` 会让用例在 CI 不执行 → 覆盖率口径错配）；`setUpAll` 加载中文字体在 Linux 会硬失败。
 - `dart format`（3.14 新格式化器）一次性改 43 文件；format 闸门与 CI 必须同版本。
+- 测试里判「某页是否出现」不能拿页面标题/导航同名文案（底部导航也有「设置」），
+  要用该页独有内容；同理 `skip:` 会让用例在 CI 不执行、覆盖率口径随之漂移。
 - 只信报告会翻车：一律 grep/`git show` 复核。
 - 本机「没网」先看 v2rayN 10808；`Platform.isWindows` 要排除测试进程（`FLUTTER_TEST`）。
 
