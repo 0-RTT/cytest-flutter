@@ -15,7 +15,7 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 - **单一版本源 = pubspec 的 `version: x.y.z+n`**；CI 从它取 name/number 并断言与 tag 一致。改版本只改这一行。
 - CI 只监听 `v*` tag；一个 tag 出 APK + Windows 安装包 + zip。push main 只跑闸门。
-- 基线 v1.0.88：APK 27.8 MiB。**签名已于 2026-12-11 轮换**（新指纹 `54aa5e40…76ff6ec860`），
+- 基线 v1.0.89：APK 27.8 MiB，**只含 arm64-v8a**（aapt2 badging 已如此声明）。**签名已于 2026-12-11 轮换**（新指纹 `54aa5e40…76ff6ec860`），
   与 v1.0.86 及更早版本**不能覆盖安装**，存量安装须卸载重装。
 - 推送前必跑 `tool/precheck.sh`（版本源→format→analyze→test→覆盖率 65%→备份策略）；tag 后必须等 CI success 才收尾。
 
@@ -31,6 +31,10 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 - AGP 9.3.1 + Gradle 9.5.0 + Kotlin 2.4.20 + compileSdk 37 / Dart 3.14。
 - `flutter_inappwebview 6.1.5` 不兼容 AGP 9 → vendor 到 `packages/`。
 - 原生二进制走 `jniLibs/arm64-v8a/lib*.so` + `useLegacyPackaging=true`；CI 里 xray 要 `unzip -d /tmp` 再 mv。
+- **只出 arm64**：`defaultConfig.ndk.abiFilters` 对**依赖 AAR 里的预编译桩**不生效
+  （实测加完仍有 armeabi-v7a/x86_64 的 libdatastore_shared_counter.so）；
+  真正生效的是 `packaging.jniLibs.excludes += setOf("lib/armeabi-v7a/**", "lib/x86_64/**")`。
+  复验用 `unzip -Z1 | grep ^lib/` 与 `aapt2 dump badging | grep native-code`。
 - **`INTERNET` 必须写在 `src/main/AndroidManifest.xml`**；缺了报「xray 未能在 8 秒内监听」，极误导。
 - Windows：VS 生成工具 2022 + `C:\cytest-toolchain\bin\nuget.exe` 必须在 PATH。
 
@@ -48,6 +52,8 @@ git tag -a v1.0.NN && git -c http.proxy=socks5h://127.0.0.1:10808 push origin v1
 
 - Scaffold body 包 `SafeArea(top: false)`；M3 压 IconButton 必须 `style: ButtonStyle`。
 - 长跑页日志统一 `LogPanel`，不塞进滚动列表。**常驻动画先算帧成本**（本机虚拟显卡，软光栅一帧 30~300ms）。
+- 页面文字样式**一律取 `textTheme`**（如设置页行 = titleSmall + bodySmall），
+  不要在页面里写死 `fontSize`/`FontWeight.w600`，否则各页字重会漂移。
 
 ## 6. 容易改坏
 
