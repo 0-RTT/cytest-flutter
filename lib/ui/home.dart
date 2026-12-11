@@ -14,6 +14,8 @@ import 'pages/remote_page.dart';
 import 'pages/result_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/test_page.dart';
+import 'pages/vless_test_page.dart';
+import 'shell_tab.dart';
 import 'widgets/glass.dart';
 
 /// 首页专用的几个视觉常量。
@@ -54,6 +56,9 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    // 子页里的「去设置」只能发请求（见 shell_tab.dart 的注释：设置页不能当独立
+    // 路由 push，否则两个实例各自自动保存）。
+    pendingShellTab.addListener(_onPendingTab);
     // 诊断用：让探针能把「本地测试页」真的推到前台，
     // 否则压测时日志面板根本没被构建（LogPanel.build=0），
     // 量到的 CPU 不是用户看到的那个场景。
@@ -73,6 +78,20 @@ class _HomeShellState extends State<HomeShell> {
       _index = i;
       if (i == 1) _settingsVisited = true;
     });
+  }
+
+  void _onPendingTab() {
+    final want = pendingShellTab.value;
+    if (want == null || !mounted) return;
+    // 先消费掉再切 tab：不消费的话，用户下次手动切回首页会被这条旧请求再拽回设置。
+    pendingShellTab.value = null;
+    _select(want == ShellTab.settings ? 1 : 0);
+  }
+
+  @override
+  void dispose() {
+    pendingShellTab.removeListener(_onPendingTab);
+    super.dispose();
   }
 
   @override
@@ -292,7 +311,28 @@ class _HomeTab extends StatelessWidget {
                                 : (linkOk > 0
                                     ? '$linkOk 个可用节点 · 下一步：推送'
                                     : '$usable 条可用 · 下一步：链路测速')))),
-                onTap: () => _push(context, const ResultPage()),
+                // 测速跑着的时候点这张卡必须落在「测速页」，不能落在结果页：
+                // 进度与「取消」只在 VlessTestPage 上，而发起测速的那个实例
+                // 早在返回首页时就 pop 掉了 —— 原来点进去是一个既不显示进度、
+                // 也没有取消按钮的结果页，用户只能干等。
+                onTap: () {
+                  if (!linkTesting) {
+                    _push(context, const ResultPage());
+                    return;
+                  }
+                  final s = context.read<AppState>();
+                  final links = s.settings.vlessLinks;
+                  _push(
+                    context,
+                    VlessTestPage(
+                      targets: [
+                        for (final r in s.linkResults) '${r.host}:${r.port}',
+                      ],
+                      template: links.isEmpty ? '' : links.first,
+                      attach: true,
+                    ),
+                  );
+                },
                 running: linkTesting || pushing,
               ),
 

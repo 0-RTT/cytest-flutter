@@ -9,6 +9,7 @@ import '../../data/link_test.dart';
 import '../../data/node_template.dart';
 import '../../data/vless.dart';
 import '../../state/app_state.dart';
+import '../shell_tab.dart';
 import '../widgets/glass.dart';
 import '../widgets/log_panel.dart';
 import 'publish_page.dart';
@@ -23,6 +24,7 @@ class VlessTestPage extends StatefulWidget {
     super.key,
     required this.targets,
     required this.template,
+    this.attach = false,
   });
 
   /// 从结果页带过来的 `ip:port` 列表。
@@ -30,6 +32,12 @@ class VlessTestPage extends StatefulWidget {
 
   /// vless 模板链接（含 host:port 槽位）。
   final String template;
+
+  /// true = 从首页「测速中」直接进来（只为看进度 / 取消）。
+  ///
+  /// 此时 targets 是从当前结果推出来的、template 可能为空，页面**不该**再对
+  /// 用户喊「目标列表为空 / 没有模板」—— 他并没有要开始新一轮，只是来看进度。
+  final bool attach;
 
   @override
   State<VlessTestPage> createState() => _VlessTestPageState();
@@ -229,15 +237,30 @@ class _VlessTestPageState extends State<VlessTestPage> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: _headerCard(theme, results, stage, running),
             ),
-            if (_invalid)
+            if (_invalid && !widget.attach)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Text(
-                  _targetsMissing
-                      ? '目标列表为空：返回结果页重新勾选节点后再进入'
-                      : '没有可用的 vless 模板：先在「线路与代理」或设置里填一条',
-                  style:
-                      TextStyle(color: theme.colorScheme.error, fontSize: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _targetsMissing
+                            ? '目标列表为空：返回结果页重新勾选节点后再进入'
+                            : '没有可用的 vless 模板：先在设置里填一条',
+                        style: TextStyle(
+                            color: theme.colorScheme.error, fontSize: 12),
+                      ),
+                    ),
+                    if (_templateMissing)
+                      TextButton(
+                        onPressed: () => openSettings(context),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: const Text('去设置'),
+                      ),
+                  ],
                 ),
               ),
             Padding(

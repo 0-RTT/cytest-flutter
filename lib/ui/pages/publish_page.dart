@@ -9,6 +9,7 @@ import '../../data/github.dart';
 import '../../data/mihomo.dart';
 import '../../data/publish.dart';
 import '../../state/app_state.dart';
+import '../shell_tab.dart';
 import '../widgets/glass.dart';
 import '../widgets/log_panel.dart';
 
@@ -122,7 +123,17 @@ class _PublishPageState extends State<PublishPage> {
     final path = _pathOf(state);
     if (state.settings.githubToken.trim().isEmpty ||
         parseRepoSlug(state.settings.githubRepo).isEmpty) {
-      _toast('先在「设置 → GitHub 推送」填仓库地址和 Token');
+      // 用带动作的 SnackBar 而不是纯 toast：提示里说的是「去设置填」，
+      // 而设置页在首页 tab 里、这里点不到 —— 给一个能点的入口才闭环。
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('先在设置里填 GitHub 仓库地址和 Token'),
+          action: SnackBarAction(
+            label: '去设置',
+            onPressed: () => openSettings(context),
+          ),
+        ),
+      );
       return;
     }
     setState(() => _busy = true);

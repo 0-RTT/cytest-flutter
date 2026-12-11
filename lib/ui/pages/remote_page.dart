@@ -12,6 +12,7 @@ import '../../data/candidates.dart';
 import '../../data/history.dart';
 import '../../data/remote.dart';
 import '../../state/app_state.dart';
+import '../shell_tab.dart';
 import '../widgets/glass.dart';
 import '../widgets/log_panel.dart';
 import 'result_page.dart';
@@ -214,7 +215,7 @@ class _RemotePageState extends State<RemotePage> {
                       const SizedBox(height: 8),
                       Text(
                         s.remoteHost.isEmpty
-                            ? '未配置，请到「设置 → 远程执行」填写'
+                            ? '未配置远程执行服务器'
                             : '${s.remoteUser}@${s.remoteHost}:${s.remotePort}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: s.remoteHost.isEmpty
@@ -222,6 +223,17 @@ class _RemotePageState extends State<RemotePage> {
                               : theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      // 引导要能点到：设置页在首页 tab 里，子页没有入口。
+                      if (s.remoteHost.isEmpty)
+                        TextButton(
+                          onPressed: () => openSettings(context),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(44, 44),
+                          ),
+                          child: const Text('去设置填服务器'),
+                        ),
                       const SizedBox(height: 12),
                       Row(
                         children: [

@@ -14,6 +14,7 @@ import '../../data/censys_json.dart';
 import '../../data/censys_native.dart';
 import '../../data/vless.dart';
 import '../../state/app_state.dart';
+import '../shell_tab.dart';
 import '../../core/bin.dart';
 import '../widgets/glass.dart';
 import 'test_page.dart';
@@ -493,15 +494,34 @@ class _FetchPageState extends State<FetchPage> {
                       Text('获取成功（$_diag），命中 $_hits 条，响应 $_bytes 字节。'
                           '点「导入到本地测试」开始跑三阶段。')
                     else
-                      Text(
-                        '$_diag'
-                        '${_usedProxyPort != null ? " · 出站 Xray 127.0.0.1:$_usedProxyPort" : " · 直连"}'
-                        '${hasLine ? "" : "\n未配置线路，国内网络直连 Censys 通常不可达，建议先去「线路与代理」填 VLESS"}',
-                        style: TextStyle(
-                          color: hasLine
-                              ? theme.colorScheme.onSurfaceVariant
-                              : theme.colorScheme.error,
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$_diag'
+                            '${_usedProxyPort != null ? " · 出站 Xray 127.0.0.1:$_usedProxyPort" : " · 直连"}'
+                            '${hasLine ? "" : "\n未配置线路，国内网络直连 Censys 通常不可达"}',
+                            style: TextStyle(
+                              color: hasLine
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : theme.colorScheme.error,
+                            ),
+                          ),
+                          // 「去设置」必须是可点的：以前这里只有一句「建议先去
+                          // 线路与代理填」，而那个页面在首页 tab 里、子页没有
+                          // 任何入口，用户只能自己逐页返回到首页。
+                          if (!hasLine)
+                            TextButton(
+                              onPressed: () => openSettings(context),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(44, 44),
+                              ),
+                              child: const Text('去设置填线路'),
+                            ),
+                        ],
                       ),
                   ],
                 ),
