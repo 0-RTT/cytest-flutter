@@ -31,12 +31,33 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        ndk {
+            // 只出 arm64。理由不是"省体积"，而是**包里出现了它不支持的 ABI 目录**：
+            // 依赖链里 datastore 的预编译桩会按 abi 各带一份
+            // （libdatastore_shared_counter.so，armeabi-v7a 4.4K / x86_64 6.2K），
+            // 于是 `unzip -Z1 | grep lib/` 会同时看到三个 ABI 目录 ——
+            // 而 libflutter.so / libapp.so / libxray.so / libpipeline.so 只有 arm64，
+            // 纯 32 位设备照样装不上（INSTALL_FAILED_NO_MATCHING_ABIS）。
+            // 这种"看起来支持、实际不支持"的包结构会误导排查，也会让上架工具
+            // 误报「含 32 位」。这里把话说死：只有 arm64-v8a。
+            abiFilters += "arm64-v8a"
+        }
     }
 
     packaging {
         jniLibs {
             // 必须解压到 nativeLibraryDir，否则无法作为独立进程执行
             useLegacyPackaging = true
+            // 只保留 arm64。`defaultConfig.ndk.abiFilters` 对**依赖 AAR 里带的
+            // 预编译桩**不生效（实测：加了 abiFilters 之后包内仍有
+            // armeabi-v7a / x86_64 的 libdatastore_shared_counter.so），
+            // 所以这里再按路径显式排一次。
+            //
+            // 为什么要排：那两个目录里只有一个 4~6KB 的桩，没有 libflutter.so /
+            // libapp.so / libxray.so —— 纯 32 位设备根本装不上，但包结构看起来
+            // "支持 32 位"，会让排查和上架扫描误判。ABI 支持与否必须一目了然。
+            excludes += setOf("lib/armeabi-v7a/**", "lib/x86_64/**")
         }
     }
 

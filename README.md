@@ -45,6 +45,19 @@ flutter build apk --release --target-platform android-arm64
 `minSdk = 29`（WebView 代理覆盖需要 API 29+）。
 原生二进制放 `jniLibs/arm64-v8a/lib*.so` + `useLegacyPackaging=true`（`assets/` 里的二进制在 Android 上没有执行权限）。
 
+**只出 arm64**：`ndk.abiFilters` 钉死 `arm64-v8a`。包里没有任何 32 位引擎，
+纯 32 位设备装不上（`INSTALL_FAILED_NO_MATCHING_ABIS`），x86 模拟器同样装不上。
+
+**release 构建需要签名材料**：`android/key.properties`（不入库；CI 由
+`ANDROID_KEYSTORE_BUNDLE` secret 还原）。本地缺这个文件时构建会在配置阶段
+明确报错并给出补救路径，不会静默用别的 key。
+
+## 安装与升级
+
+- **v1.0.87 起签名证书已更换**：与 v1.0.86 及更早版本**不能互相覆盖安装**。
+  老版本必须先卸载再装新版（卸载会清空应用私有数据：SSH 私钥、Token、设置、历史）。
+- 自 v1.0.85 起 `allowBackup=false` / `fullBackupContent=false`，这些凭据不再进系统云备份。
+
 ## 发版
 
 ```bash

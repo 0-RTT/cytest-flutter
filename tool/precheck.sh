@@ -56,7 +56,7 @@ fi
 printf '%s\n' "$test_out" | tail -3
 
 # ---- 4. 覆盖率地板（与 CI 同值 65%）------------------------------------------
-# 基线 67.05%（3817/5693，2026-12-11 重测）。留约 1 个点余量防抖动，不是给退化留空间。
+# 基线 67.06%（3820/5696，2026-12-11 重测）。留约 1 个点余量防抖动，不是给退化留空间。
 # 补完三个 0% 模块（remote / censys_windows / socks_socket）后应上调到 70。
 echo "== coverage floor"
 [ -f coverage/lcov.info ] || fail "coverage/lcov.info 不存在（flutter test --coverage 是否真的跑了？）"

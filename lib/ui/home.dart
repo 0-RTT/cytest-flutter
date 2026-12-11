@@ -409,19 +409,21 @@ class _HomeTab extends StatelessWidget {
   }
 
   /// 卡片标题：15 / w600（三档字阶里的最高一档）。
-  TextStyle _titleStyle(BuildContext context) => TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
-        color: Theme.of(context).colorScheme.onSurface,
-      );
+  /// 卡片标题：与设置页行标题同一档（`titleSmall`，14 / w500）。
+  ///
+  /// 之前是 15 / w600 —— 首页比设置页更粗更大，两页视觉权重不一致。
+  /// 这里不再写死 fontFamily：字体族由 `ThemeData.fontFamily`（MiSans）统一给，
+  /// 各页各写一份才会漂移。
+  TextStyle _titleStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .titleSmall!
+      .copyWith(color: Theme.of(context).colorScheme.onSurface);
 
-  /// 卡片副标题：13 / w400 / onSurfaceVariant（与正文同档）。
-  TextStyle _subStyle(BuildContext context) => TextStyle(
-        fontSize: 13,
-        height: 1.32,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      );
+  /// 卡片副标题：与设置页行内的说明/取值同一档（`bodySmall`，12 / w400）。
+  TextStyle _subStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .bodySmall!
+      .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
 
   /// 通栏卡：图标 + 标题 / 说明 + （可选）运行中绿点 + 箭头。
   Widget _wideCard(
